@@ -52,6 +52,13 @@ function sharedSheet(): CSSStyleSheet {
 .sm-keys { display: flex; align-items: center; gap: 4px; zoom: 0.8; }
 .sm-range { width: 52px; margin: 0; }
 .sm-mini { width: 60px; height: 30px; border-width: 1px; border-style: solid; box-sizing: border-box; }
+.sm-song { width: 64px; text-align: left; line-height: 1.15; }
+.sm-song-t { font: 700 11px/1.15 var(--app-font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm-song-a { font-size: 9.5px; color: var(--fg-2); white-space: nowrap; }
+.sm-art { width: 30px; height: 30px; min-width: 0; margin: 0; background: linear-gradient(135deg, #d9534f, #6b4fd9 60%, #2f7fd1); }
+.sm-search { width: 62px; height: 22px; min-width: 0; padding: 0 5px; gap: 3px; font-size: 10px; box-sizing: border-box; }
+.sm-search input { width: 100%; min-width: 0; padding: 0; font-size: 10px; border: 0; background: transparent; box-shadow: none; }
+.sm-search .searchbox-icon { font-size: 10px; }
 .sm-minikeys { width: 64px; height: 36px; display: grid; place-items: center; }
 .sm-minikeys .sm-keys { zoom: 0.62; }
 .pill-toggle { transform: scale(0.85); }
@@ -88,6 +95,12 @@ const SAMPLES = {
   keys: `<div class="sm-keys"><button class="icon k-skip">${NEXT}</button><button class="icon big k-play">${PLAY}</button></div>`,
   rows: `<table class="tracks" style="width:58px;border-collapse:collapse;font-size:9px"><tbody><tr><td class="c-title">&nbsp;</td></tr><tr class="selected"><td class="c-title">Aa</td></tr></tbody></table>`,
   mini: `<div class="mini sm-mini"></div>`,
+  /** A song's title and artist: title in the display font, artist in the body font. */
+  song: `<div class="sm-song"><div class="sm-song-t">Song title</div><div class="sm-song-a">Artist</div></div>`,
+  /** An album cover, rounded by Corners. */
+  art: `<div class="pb-art sm-art"></div>`,
+  /** The top bar's search box, drawn by Text fields. */
+  search: `<div class="searchbox sm-search"><span class="searchbox-icon">⌕</span><input placeholder="Search" tabindex="-1" readonly></div>`,
   /** The mini's keys inside a small mini window, so the theme's own background shows. */
   miniKeys: `<div class="mini sm-mini sm-minikeys"><div class="sm-keys"><button class="icon k-skip">${NEXT}</button><button class="icon big k-play">${PLAY}</button></div></div>`,
 };

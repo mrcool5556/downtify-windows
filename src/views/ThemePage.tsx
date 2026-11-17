@@ -47,21 +47,22 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
       <section className="card">
         <h2>Style</h2>
         <p className="hint">Each part of the look is picked on its own, so you can mix them freely. "As the theme" keeps the colour theme's own look.</p>
-        <div className="setting-row mix-row">
-          <span>Buttons</span>
-          <div className="style-tiles" role="radiogroup" aria-label="Buttons">
-            {BUTTON_STYLES.map(([v, label, tip]) => (
-              <StyleTile key={v} label={label} tip={tip} on={p.controlStyle === v} onPick={() => setLayout({ controlStyle: v })}>
-                <Sample p={p} k="style" v={v} />
-              </StyleTile>
-            ))}
-          </div>
-        </div>
-        {(Object.keys(ASPECTS) as AspectKey[])
-          .filter((k) => (k === "lip" || k === "lipshadow" ? usesLip(p.controlStyle, p.advanced) : true))
-          .map((k) => (
+        {STYLE_ORDER.filter((k) => (k === "lip" || k === "lipshadow" ? usesLip(p.controlStyle, p.advanced) : true)).map((k) =>
+          k === "style" ? (
+            <div key={k} className="setting-row mix-row">
+              <span>Buttons</span>
+              <div className="style-tiles" role="radiogroup" aria-label="Buttons">
+                {BUTTON_STYLES.map(([v, label, tip]) => (
+                  <StyleTile key={v} label={label} tip={tip} on={p.controlStyle === v} onPick={() => setLayout({ controlStyle: v })}>
+                    <Sample p={p} k="style" v={v} />
+                  </StyleTile>
+                ))}
+              </div>
+            </div>
+          ) : (
             <AspectRow key={k} k={k} p={p} value={p.look[k]} onChange={(v) => setLayout({ look: { ...p.look, [k]: v } as Aspects })} />
-          ))}
+          ),
+        )}
         {mixNote(p.look, p.controlStyle) && <p className="hint mix-note">Heads up: {mixNote(p.look, p.controlStyle)}</p>}
       </section>
 
@@ -305,14 +306,18 @@ function sampleAttrs(p: LayoutPrefs, over: Over, mini = false): Record<string, s
   return a;
 }
 
+/** Style rows, top to bottom. */
+const STYLE_ORDER: (AspectKey | "style")[] = ["font", "surface", "style", "corners", "lip", "lipshadow", "inputs", "toggles"];
+
+/** What each Style row's tiles show: the real part that setting changes. */
 const MAIN_KIND: Record<AspectKey | "style", SampleKind> = {
-  style: "button",
-  font: "font",
-  corners: "small",
+  style: "keys",
+  font: "song",
+  corners: "art",
   surface: "card",
-  lip: "button",
-  lipshadow: "button",
-  inputs: "input",
+  lip: "keys",
+  lipshadow: "keys",
+  inputs: "search",
   toggles: "toggle",
 };
 const GROUP_KIND: Record<GroupKey, SampleKind> = { play: "play", skip: "skip", toggles: "toggles", status: "status", sliders: "slider", topbar: "topbar" };
@@ -320,8 +325,10 @@ const LIPPED_KEYS: Over = { "s-play": "heavy", "s-skip": "heavy" };
 
 /** A Style-section option: the current look with only this one setting changed. */
 function Sample({ p, k, v }: { p: LayoutPrefs; k: AspectKey | "style"; v: string }) {
-  // Lip metal and rim shadow only show on lipped buttons.
-  const over: Over = k === "lip" || k === "lipshadow" ? { style: "heavy", [k]: v } : { [k]: v };
+  // The keys sample shows the Buttons choice itself, even on parts set apart
+  // in Advanced; lip metal and rim shadow only show on lipped keys.
+  const over: Over =
+    k === "style" ? { style: v, "s-play": v, "s-skip": v } : k === "lip" || k === "lipshadow" ? { style: "heavy", ...LIPPED_KEYS, [k]: v } : { [k]: v };
   return <StyleSample kind={MAIN_KIND[k]} attrs={sampleAttrs(p, over)} />;
 }
 
@@ -464,7 +471,7 @@ function MiniAspectRow({ k, p }: { k: AspectKey; p: LayoutPrefs }) {
     ...a.options.filter(([v]) => k !== "surface" || MINI_SURFACES.includes(v)),
     ...(k === "surface" ? MINI_EXTRA_SURFACES : []),
   ];
-  const kind: SampleKind = k === "font" ? "font" : k === "lip" || k === "lipshadow" ? "miniKeys" : "mini";
+  const kind: SampleKind = k === "font" ? "song" : k === "lip" || k === "lipshadow" ? "miniKeys" : "mini";
   const pick = (v: string) => {
     const next = { ...p.miniLook } as Record<string, string>;
     if (v === "") delete next[k];

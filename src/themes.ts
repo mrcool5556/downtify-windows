@@ -102,7 +102,7 @@ export function sameMix(a: StyleMix, b: StyleMix): boolean {
 
 /** The parts of the mix the mini player can have its own way (it has no
  *  text fields or switches). */
-export const MINI_ASPECTS: AspectKey[] = ["surface", "font", "corners", "lip", "lipshadow"];
+export const MINI_ASPECTS: AspectKey[] = ["font", "surface", "corners", "lip", "lipshadow"];
 /** Window looks that work on the mini's see-through window (no glass: the
  *  desktop behind can't be blurred; no paper: its texture ignores opacity). */
 export const MINI_SURFACES = ["theme", "flat", "soft-inset", "indented", "bevel"];

@@ -1689,6 +1689,60 @@ h2.has-menu {
 .settings-nav button.active {
   background: var(--bg-3);
 }
+/* Theme page: Save look sits at the bottom of the settings menu and pulses
+   while there are unsaved changes. */
+.settings-nav {
+  min-height: calc(100vh - 54px - 175px);
+}
+.look-save {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 12px 0 4px;
+}
+.settings-nav .look-save-btn,
+.look-save-btn {
+  background: #1fa850;
+  border: 0;
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  text-align: center;
+  cursor: pointer;
+  animation: look-pulse 1.6s ease-in-out infinite;
+}
+.look-save-btn:hover {
+  background: #23bf5b;
+}
+@keyframes look-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(31, 168, 80, 0.55); }
+  50% { box-shadow: 0 0 0 8px rgba(31, 168, 80, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .look-save-btn { animation: none; }
+}
+.settings-nav .look-save .link {
+  text-align: center;
+  padding: 2px;
+  color: var(--fg-2);
+}
+.look-ask h3 {
+  margin: 0 0 4px;
+}
+.look-ask .row {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.look-ask .look-save-btn {
+  font-size: 14px;
+  padding: 8px 18px;
+  animation: none;
+}
 .settings-body {
   flex: 1;
   min-width: 0;

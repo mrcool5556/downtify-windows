@@ -89,6 +89,13 @@ const DEFAULTS: LayoutPrefs = {
 
 let prefs: LayoutPrefs = load();
 const listeners = new Set<() => void>();
+/** The current prefs, outside React. */
+export const layoutNow = () => prefs;
+/** Run fn after every change; returns an unsubscribe. */
+export function onLayout(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 let miniActive = false;
 
 function load(): LayoutPrefs {

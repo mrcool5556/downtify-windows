@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Settings, Summary, WebStatus, api, fmtWhen, playerApi, playlistsApi } from "../api";
 import { setLayout, useLayout } from "../layout";
 import { ThemePage } from "./ThemePage";
+import { lookDraft, useLookDraft } from "../lookDraft";
 import { downloadsApi } from "../downloads";
 import { checkForUpdates, fmtMb, installUpdate, useUpdates } from "../updates";
 
@@ -30,6 +31,10 @@ const TABS: [string, string][] = [
 export function SettingsView({ tab, setTab, settings, summary, onSettings, onResync, onUnpaired }: Props) {
   const [error, setError] = useState("");
   const current = TABS.some(([k]) => k === tab) ? tab : "general";
+  const draft = useLookDraft();
+  useEffect(() => {
+    if (current === "theme") lookDraft.begin();
+  }, [current]);
 
   return (
     <div className="settings-page">
@@ -39,7 +44,36 @@ export function SettingsView({ tab, setTab, settings, summary, onSettings, onRes
             {label}
           </button>
         ))}
+        {draft.dirty && (
+          <div className="look-save">
+            <button className="look-save-btn" onClick={() => lookDraft.save()} title="Keep the look you've picked">
+              Save look
+            </button>
+            <button className="link" onClick={() => lookDraft.undo()} title="Go back to the look you had before">
+              Undo changes
+            </button>
+          </div>
+        )}
       </nav>
+      {draft.asking && (
+        <div className="overlay" onClick={() => lookDraft.resolve(true)}>
+          <div className="overlay-card look-ask" onClick={(e) => e.stopPropagation()}>
+            <h3>Save your new look?</h3>
+            <p className="hint">You changed the look on the Theme page but haven't saved it.</p>
+            <div className="row">
+              <button className="look-save-btn" onClick={() => lookDraft.save()}>
+                Save
+              </button>
+              <button className="ghost" onClick={() => lookDraft.undo()}>
+                Undo changes
+              </button>
+              <button className="ghost" onClick={() => lookDraft.resolve(true)}>
+                Keep editing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="settings-body">
         {current === "general" && <General settings={settings} onSettings={onSettings} setError={setError} setTab={setTab} />}
         {current === "theme" && <ThemePage settings={settings} onSettings={onSettings} />}

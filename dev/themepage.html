@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <title>theme page</title>
-    <!-- Dev check: the Settings → Theme page on its own, in a plain browser (no Tauri).
+    <!-- Dev check: Settings (Theme tab) on its own, in a plain browser (no Tauri).
          ?theme=&style=&font=… set the starting mix like dev/mixframe.html. -->
   </head>
   <body>
@@ -15,10 +15,10 @@
       import "/src/mini-readable.css";
       import React from "react";
       import { createRoot } from "react-dom/client";
-      import { ThemePage } from "/src/views/ThemePage.tsx";
+      import { SettingsView } from "/src/views/SettingsView.tsx";
       createRoot(document.getElementById("root")).render(
-        React.createElement("div", { className: "settings-body", style: { padding: 16, maxWidth: 900 } },
-          React.createElement(ThemePage, { settings: { window_shadow: false }, onSettings: () => {} })),
+        React.createElement("div", { className: "pane", style: { padding: 16, height: "100vh", overflow: "auto", boxSizing: "border-box" } },
+          React.createElement(SettingsView, { tab: "theme", setTab: () => {}, settings: { window_shadow: false, mini_shadow: false }, summary: null, onSettings: () => {}, onResync: () => {}, onUnpaired: () => {} })),
       );
     </script>
   </body>
