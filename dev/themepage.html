@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>theme page</title>
+    <!-- Dev check: the Settings → Theme page on its own, in a plain browser (no Tauri).
+         ?theme=&style=&font=… set the starting mix like dev/mixframe.html. -->
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import "/src/styles.css";
+      import "/src/themes.css";
+      import "/src/mix.css";
+      import "/src/mini-readable.css";
+      import React from "react";
+      import { createRoot } from "react-dom/client";
+      import { ThemePage } from "/src/views/ThemePage.tsx";
+      createRoot(document.getElementById("root")).render(
+        React.createElement("div", { className: "settings-body", style: { padding: 16, maxWidth: 900 } },
+          React.createElement(ThemePage, { settings: { window_shadow: false }, onSettings: () => {} })),
+      );
+    </script>
+  </body>
+</html>

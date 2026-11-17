@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ButtonShape, GROUPS, GroupKey, GroupStyle, LayoutPrefs, RowStyle, ShowKey, applyMix, applyMixToMini, currentMix, setLayout, useLayout } from "../layout";
 import { ASPECTS, AspectKey, Aspects, BUTTON_STYLES, ControlStyle, MINI_ASPECTS, MINI_EXTRA_SURFACES, MINI_SURFACES, PRESETS, THEMES, ThemeId, ThemeInfo, sameMix, themeById } from "../themes";
 import { invoke } from "@tauri-apps/api/core";
@@ -48,18 +48,18 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
         <p className="hint">Each part of the look is picked on its own, so you can mix them freely. "As the theme" keeps the colour theme's own look.</p>
         <div className="setting-row mix-row">
           <span>Buttons</span>
-          <div className="seg seg-text seg-wrap" role="radiogroup" aria-label="Buttons">
+          <div className="style-tiles" role="radiogroup" aria-label="Buttons">
             {BUTTON_STYLES.map(([v, label, tip]) => (
-              <button key={v} className={p.controlStyle === v ? "on" : ""} title={tip} onClick={() => setLayout({ controlStyle: v })}>
-                {label}
-              </button>
+              <StyleTile key={v} label={label} tip={tip} on={p.controlStyle === v} onPick={() => setLayout({ controlStyle: v })}>
+                <Sample p={p} k="style" v={v} />
+              </StyleTile>
             ))}
           </div>
         </div>
         {(Object.keys(ASPECTS) as AspectKey[])
           .filter((k) => (k === "lip" || k === "lipshadow" ? usesLip(p.controlStyle, p.advanced) : true))
           .map((k) => (
-            <AspectRow key={k} k={k} value={p.look[k]} onChange={(v) => setLayout({ look: { ...p.look, [k]: v } as Aspects })} />
+            <AspectRow key={k} k={k} p={p} value={p.look[k]} onChange={(v) => setLayout({ look: { ...p.look, [k]: v } as Aspects })} />
           ))}
         {mixNote(p.look, p.controlStyle) && <p className="hint mix-note">Heads up: {mixNote(p.look, p.controlStyle)}</p>}
       </section>
@@ -240,19 +240,90 @@ function usesLip(main: ControlStyle, advanced: Record<GroupKey, GroupStyle>): bo
   return main === "heavy" || Object.values(advanced).includes("heavy");
 }
 
-function AspectRow<K extends AspectKey>({ k, value, onChange }: { k: K; value: Aspects[K]; onChange: (v: Aspects[K]) => void }) {
+function AspectRow<K extends AspectKey>({ k, p, value, onChange }: { k: K; p: LayoutPrefs; value: Aspects[K]; onChange: (v: Aspects[K]) => void }) {
   const a = ASPECTS[k];
   return (
     <div className="setting-row mix-row">
       <span>{a.label}</span>
-      <div className="seg seg-text seg-wrap" role="radiogroup" aria-label={a.label}>
+      <div className="style-tiles" role="radiogroup" aria-label={a.label}>
         {a.options.map(([v, label]) => (
-          <button key={v} className={value === v ? "on" : ""} onClick={() => onChange(v as Aspects[K])}>
-            {label}
-          </button>
+          <StyleTile key={v} label={label} on={value === v} onPick={() => onChange(v as Aspects[K])}>
+            <Sample p={p} k={k} v={v} />
+          </StyleTile>
         ))}
       </div>
     </div>
+  );
+}
+
+/** One option as a fixed-size tile: a live sample on top, its name below.
+ *  Every tile is the same size, so nothing moves when you pick one. */
+function StyleTile({ label, tip, on, onPick, children }: { label: string; tip?: string; on: boolean; onPick: () => void; children: ReactNode }) {
+  return (
+    <div
+      className={"style-opt" + (on ? " on" : "")}
+      role="radio"
+      aria-checked={on}
+      tabIndex={0}
+      title={tip ?? label}
+      onClick={onPick}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onPick();
+        }
+      }}
+    >
+      {children}
+      <span className="style-opt-name">{label}</span>
+    </div>
+  );
+}
+
+/** A small sample of one option, drawn by the real style rules (mix.css's
+ *  .pv copies): the current look with only this one setting changed. */
+function Sample({ p, k, v }: { p: LayoutPrefs; k: AspectKey | "style"; v: string }) {
+  const look: Record<string, string> = { ...p.look, style: p.controlStyle, [k]: v };
+  // Lip metal and rim shadow only show on lipped buttons.
+  if (k === "lip" || k === "lipshadow") look.style = "heavy";
+  const attrs: Record<string, string> = { "data-pv-theme": p.theme, "data-tone": themeById(p.theme)?.tone ?? "dark" };
+  for (const [a, val] of Object.entries(look)) if (val !== "theme") attrs["data-" + a] = val;
+  let body: ReactNode;
+  switch (k) {
+    case "font":
+      body = <span className="pv-font">Aa</span>;
+      break;
+    case "surface":
+      body = <span className="card pv-card" />;
+      break;
+    case "inputs":
+      body = <input className="pv-input" value="Aa" readOnly tabIndex={-1} />;
+      break;
+    case "toggles":
+      body = (
+        <span className="pill-toggle on">
+          <span className="pill-knob" />
+        </span>
+      );
+      break;
+    case "corners":
+      body = (
+        <button className="small" tabIndex={-1}>
+          Aa
+        </button>
+      );
+      break;
+    default:
+      body = (
+        <button className="primary" tabIndex={-1}>
+          Aa
+        </button>
+      );
+  }
+  return (
+    <span className="pv" aria-hidden="true" {...attrs}>
+      {body}
+    </span>
   );
 }
 

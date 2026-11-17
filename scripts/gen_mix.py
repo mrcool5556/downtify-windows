@@ -2,6 +2,10 @@
 mapped onto Downtify's own classes. Run from the repo root."""
 import re
 
+# Every step below works on this in-memory copy; the file is written once at
+# the very end, so a dev server watching src/mix.css never sees half a file.
+_mix = {"css": ""}
+
 lib = open(r"D:\projects\UI-UX-Design\project\components\bundle.css", encoding="utf-8").read()
 fiber = re.search(r"--uix-fiber: (url\(\"data:image/svg\+xml,[^\"]+\"\))", lib).group(1)
 
@@ -344,7 +348,7 @@ w("""
 }
 """)
 
-open("src/mix.css", "w", encoding="utf-8").write("\n".join(out))
+_mix["css"] = "\n".join(out)
 print("wrote", sum(len(x) for x in out), "chars")
 
 # ── the mini player's own window: pressed into the desktop ───────────────
@@ -432,7 +436,7 @@ mini = """
     inset -1px -1px 0 rgba(255, 255, 255, 0.75), inset calc(var(--w) * -1) calc(var(--w) * -1) var(--w) rgba(255, 255, 255, 0.3);
 }
 """
-open("src/mix.css", "a", encoding="utf-8").write(mini)
+_mix["css"] += mini
 print("added mini window surfaces")
 
 # ── Settings checkboxes follow Switches too ──────────────────────────────
@@ -532,7 +536,7 @@ checks = """
   content: "\2713";
 }
 """
-open("src/mix.css", "a", encoding="utf-8").write(checks)
+_mix["css"] += checks
 print("added checkbox switches")
 
 # ── Paper texture over see-through colours ───────────────────────────────
@@ -541,7 +545,7 @@ print("added checkbox switches")
 # text. Every paper layer gets the page colour underneath: page colour,
 # then the panel/key colour, then the fibre on top.
 import re as _re
-css = open("src/mix.css", encoding="utf-8").read()
+css = _mix["css"]
 pat = _re.compile(
     r"background-color: (var\(--[a-z0-9-]+\));\n(\s*)background-image: var\(--uix-fiber\);\n\s*background-size: 240px 240px;\n\s*background-blend-mode: multiply;"
 )
@@ -554,10 +558,10 @@ css, n = pat.subn(
     ),
     css,
 )
-open("src/mix.css", "w", encoding="utf-8").write(css)
+_mix["css"] = css
 print("paper layers made solid:", n)
 # Flaps that are ON colour the flap through that middle layer now.
-css = open("src/mix.css", encoding="utf-8").read()
+css = _mix["css"]
 css, n2 = _re.subn(
     r"background-color: var\(--accent\);(\n\s*)(color: var\(--on-accent\);\n\s*transform: rotateX\(360deg\);|color: var\(--on-accent\);\n\s*background-color: var\(--accent\);\n\s*transform: rotateX\(360deg\);)",
     lambda m: f"background-image: var(--uix-fiber), linear-gradient(var(--accent), var(--accent));{m.group(1)}{m.group(2)}",
@@ -568,7 +572,7 @@ css, n3 = _re.subn(
     lambda m: m.group(1) + "background-image: var(--uix-fiber), linear-gradient(var(--accent), var(--accent));",
     css,
 )
-open("src/mix.css", "w", encoding="utf-8").write(css)
+_mix["css"] = css
 print("flap ON layers:", n2 + n3)
 
 # ── Glass needs something behind it ──────────────────────────────────────
@@ -602,5 +606,115 @@ glass_bg = """
   }
 }
 """
-open("src/mix.css", "a", encoding="utf-8").write(glass_bg)
+_mix["css"] += glass_bg
 print("added glass backdrop")
+
+# ── Preview boxes (.pv) for the Theme page's option tiles ────────────────
+# Every rule above is keyed on <html>'s data attributes, so it styles the whole
+# window. A tile needs the same rules keyed on a small box instead, wearing the
+# current mix with one option changed. So:
+#   1. the window rules go inside @scope (:root) to (.pv): they style everything
+#      except what sits inside a preview box (":root" becomes ":scope");
+#   2. a copy of every rule with ":root" swapped for ".pv" styles the boxes.
+# A preview box carries data-tone and data-pv-theme plus the mix's data-*
+# attributes. Variables the colour theme sets (fonts, lip metal) are given
+# their theme defaults on boxes whose aspect is "As the theme", so the
+# window's own choice can't leak in.
+
+def top_blocks(text):
+    """Split CSS into top-level blocks (comments dropped), quote-aware."""
+    blocks, i, n, start, depth, q = [], 0, len(text), 0, 0, None
+    while i < n:
+        c = text[i]
+        if q:
+            if c == "\\":
+                i += 1
+            elif c == q:
+                q = None
+        elif text.startswith("/*", i):
+            j = text.index("*/", i + 2) + 2
+            if depth == 0:
+                start = j
+            i = j
+            continue
+        elif c in "\"'":
+            q = c
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                blocks.append(text[start : i + 1].strip())
+                start = i + 1
+        i += 1
+    return blocks
+
+css = _mix["css"]
+blocks = top_blocks(css)
+fonts = [b for b in blocks if b.startswith("@font-face")]
+rules = [b for b in blocks if not b.startswith("@font-face")]
+ROOT = re.compile(r":root\b")
+
+def indent(b):
+    return "\n".join("  " + line if line else line for line in b.split("\n"))
+
+themes = open("src/themes.css", encoding="utf-8").read()
+def theme_vars(names):
+    """{theme id or "": {var: value}} from themes.css's theme blocks ("" = the base)."""
+    out = {}
+    for m in re.finditer(r"((?::root(?:\[data-theme=\"[a-z-]+\"\])?,?\s*)+)\{([^}]*)\}", themes):
+        ids = re.findall(r'data-theme="([a-z-]+)"', m.group(1))
+        if re.search(r":root\s*,", m.group(1)):
+            ids = [""] + ids
+        for v in names:
+            vm = re.search(rf"(?<![\w-]){re.escape(v)}:\s*([^;]+);", m.group(2))
+            if vm:
+                for t in ids:
+                    out.setdefault(t, {})[v] = vm.group(1).strip()
+    return out
+
+defaults = []
+for attr, names in [("font", ["--app-font", "--app-font-display"]), ("lip", ["--lip"])]:
+    tv = theme_vars(names)
+    base = tv.get("", {})
+    body = "".join(f"\n  {k}: {base[k]};" for k in names if k in base)
+    defaults.append(f".pv:not([data-{attr}]) {{{body}\n}}")
+    for t, vals in tv.items():
+        if t and vals:
+            body = "".join(f"\n  {k}: {v};" for k, v in vals.items())
+            defaults.append(f'.pv[data-pv-theme="{t}"]:not([data-{attr}]) {{{body}\n}}')
+defaults.append(".pv:not([data-lipshadow]) {\n  --lip-ring: initial;\n}")
+
+parts = [
+    "/* ── Mix and match ──────────────────────────────────────────────────────",
+    "   Generated by scripts/gen_mix.py from the UI/UX design library's style",
+    "   layers (D:\\projects\\UI-UX-Design\\project\\components\\bundle.css). Don't edit",
+    "   by hand: change the script and run it from the repo root.",
+    "",
+    "   Each aspect is a data attribute on <html>, set from the Theme page:",
+    "     data-font      studio | machined | paper | pixel | neon",
+    "     data-corners   sharp | rounded | pill",
+    "     data-surface   flat | soft-inset | indented | glass | paper | bevel (+ recessed, mini only)",
+    "     data-style     modern (flat) | heavy (lipped) | raised | inset | neon | cut-paper | bevel95",
+    "                    (and data-s-<group> per player part, see themes.css)",
+    "     data-lip       gold | silver | bronze | ink | accent",
+    "     data-lipshadow none | drop",
+    "     data-inputs    boxed | sunk | underline | notebook",
+    "     data-toggles   pill | flap | retro",
+    "   No attribute means \"as the theme\". The window rules sit in",
+    "   @scope (:root) to (.pv); a copy keyed on .pv draws the Theme page's",
+    "   option tiles (see the end of this file). */",
+    "",
+    *fonts,
+    "",
+    "@scope (:root) to (.pv) {",
+    "\n\n".join(indent(ROOT.sub(":scope", b)) for b in rules),
+    "}",
+    "",
+    "/* ── Preview boxes: the same rules on a .pv box (Theme page tiles) ── */",
+    "\n".join(defaults),
+    "\n".join(ROOT.sub(".pv", b) for b in rules),
+    "",
+]
+open("src/mix.css", "w", encoding="utf-8").write("\n".join(parts))
+print("scoped", len(rules), "rules, kept", len(fonts), "font faces outside, added previews")
