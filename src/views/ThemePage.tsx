@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { ButtonShape, GROUPS, GroupKey, GroupStyle, LayoutPrefs, RowStyle, ShowKey, applyMix, applyMixToMini, currentMix, setLayout, useLayout } from "../layout";
 import { ASPECTS, AspectKey, Aspects, BUTTON_STYLES, ControlStyle, MINI_ASPECTS, MINI_EXTRA_SURFACES, MINI_SURFACES, PRESETS, THEMES, ThemeId, ThemeInfo, sameMix, themeById } from "../themes";
 import { invoke } from "@tauri-apps/api/core";
@@ -49,16 +49,19 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
         <p className="hint">Each part of the look is picked on its own, so you can mix them freely. "As the theme" keeps the colour theme's own look.</p>
         {STYLE_ORDER.filter((k) => (k === "lip" || k === "lipshadow" ? usesLip(p.controlStyle, p.advanced) : true)).map((k) =>
           k === "style" ? (
-            <div key={k} className="setting-row mix-row">
-              <span>Buttons</span>
-              <div className="style-tiles" role="radiogroup" aria-label="Buttons">
-                {BUTTON_STYLES.map(([v, label, tip]) => (
-                  <StyleTile key={v} label={label} tip={tip} on={p.controlStyle === v} onPick={() => setLayout({ controlStyle: v })}>
-                    <Sample p={p} k="style" v={v} />
-                  </StyleTile>
-                ))}
+            <Fragment key={k}>
+              <div className="setting-row mix-row">
+                <span>Buttons</span>
+                <div className="style-tiles" role="radiogroup" aria-label="Buttons">
+                  {BUTTON_STYLES.map(([v, label, tip]) => (
+                    <StyleTile key={v} label={label} tip={tip} on={p.controlStyle === v} onPick={() => setLayout({ controlStyle: v })}>
+                      <Sample p={p} k="style" v={v} />
+                    </StyleTile>
+                  ))}
+                </div>
               </div>
-            </div>
+              <PinnedNote p={p} what="Buttons" />
+            </Fragment>
           ) : (
             <AspectRow key={k} k={k} p={p} value={p.look[k]} onChange={(v) => setLayout({ look: { ...p.look, [k]: v } as Aspects })} />
           ),
@@ -323,12 +326,28 @@ const MAIN_KIND: Record<AspectKey | "style", SampleKind> = {
 const GROUP_KIND: Record<GroupKey, SampleKind> = { play: "play", skip: "skip", toggles: "toggles", status: "status", sliders: "slider", topbar: "topbar" };
 const LIPPED_KEYS: Over = { "s-play": "heavy", "s-skip": "heavy" };
 
+/** Player parts set apart in Advanced ignore the Buttons choice: say so, with a way out. */
+function PinnedNote({ p, what }: { p: LayoutPrefs; what: string }) {
+  const pinned = GROUPS.filter((g) => p.advanced[g.key] !== "follow");
+  if (!pinned.length) return null;
+  const them = pinned.length === 1 ? "it" : "them";
+  return (
+    <p className="hint mix-note">
+      {pinned.length === 1 ? "One part of the player keeps" : `${pinned.length} parts of the player keep`} its own style from Advanced (
+      {pinned.map((g) => g.label.toLowerCase()).join(", ")}), so {what} doesn't change {them}.{" "}
+      <button className="link" onClick={() => setLayout({ advanced: Object.fromEntries(GROUPS.map((g) => [g.key, "follow"])) as Record<GroupKey, GroupStyle> })}>
+        Let {what} style {them} too
+      </button>
+    </p>
+  );
+}
+
 /** A Style-section option: the current look with only this one setting changed. */
 function Sample({ p, k, v }: { p: LayoutPrefs; k: AspectKey | "style"; v: string }) {
-  // The keys sample shows the Buttons choice itself, even on parts set apart
-  // in Advanced; lip metal and rim shadow only show on lipped keys.
+  // Keys set apart in Advanced keep their own style here too, as in the
+  // player; lip metal and rim shadow only show on lipped keys.
   const over: Over =
-    k === "style" ? { style: v, "s-play": v, "s-skip": v } : k === "lip" || k === "lipshadow" ? { style: "heavy", ...LIPPED_KEYS, [k]: v } : { [k]: v };
+    k === "style" ? { style: v } : k === "lip" || k === "lipshadow" ? { style: "heavy", ...LIPPED_KEYS, [k]: v } : { [k]: v };
   return <StyleSample kind={MAIN_KIND[k]} attrs={sampleAttrs(p, over)} />;
 }
 
