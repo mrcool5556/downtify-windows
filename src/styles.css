@@ -3225,7 +3225,7 @@ details.adv > summary h2 {
   color: var(--warn);
 }
 /* Option tiles: each choice is a fixed-size tile with a live sample of
-   itself (a .pv box, drawn by mix.css), so nothing moves when you pick. */
+   itself (a .pv box), so nothing moves when you pick. */
 .style-tiles {
   display: flex;
   flex-wrap: wrap;
@@ -3267,47 +3267,13 @@ details.adv > summary h2 {
   padding: 0 3px;
   overflow-wrap: anywhere;
 }
+/* The sample itself is drawn inside a shadow root (components/StyleSample.tsx). */
 .pv {
-  height: 40px;
   display: grid;
   place-items: center;
+  height: 40px;
   overflow: hidden;
   pointer-events: none;
-  font-family: var(--app-font);
-  color: var(--fg);
-}
-.pv button,
-.pv .pv-input {
-  min-width: 0;
-  min-height: 24px;
-  height: 24px;
-  padding: 0 8px;
-  font-size: 11px;
-  line-height: 1;
-  font-family: inherit;
-  box-sizing: border-box;
-}
-.pv .pv-input {
-  width: 50px;
-}
-.pv .pv-font {
-  font: 700 18px/1 var(--app-font-display);
-}
-.pv .pv-card {
-  display: block;
-  width: 56px;
-  height: 30px;
-  padding: 0;
-  margin: 0;
-}
-/* Glass frosts what's behind it, so its sample gets a lit backdrop. */
-.pv[data-surface="glass"] {
-  background:
-    radial-gradient(circle at 20% 15%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 60%),
-    radial-gradient(circle at 85% 90%, color-mix(in srgb, var(--fg) 18%, transparent), transparent 55%);
-}
-.pv .pill-toggle {
-  transform: scale(0.85);
 }
 
 /* Theme page → Presets and My mixes */

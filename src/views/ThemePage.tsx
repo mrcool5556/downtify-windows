@@ -3,6 +3,7 @@ import { ButtonShape, GROUPS, GroupKey, GroupStyle, LayoutPrefs, RowStyle, ShowK
 import { ASPECTS, AspectKey, Aspects, BUTTON_STYLES, ControlStyle, MINI_ASPECTS, MINI_EXTRA_SURFACES, MINI_SURFACES, PRESETS, THEMES, ThemeId, ThemeInfo, sameMix, themeById } from "../themes";
 import { invoke } from "@tauri-apps/api/core";
 import { Settings } from "../api";
+import { SampleKind, StyleSample } from "../components/StyleSample";
 
 /** Settings → Theme: colour theme cards, control style, and the mini player's own look. */
 export function ThemePage({ settings, onSettings }: { settings: Settings; onSettings: (s: Settings) => void }) {
@@ -85,7 +86,7 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
         {GROUPS.map((g) => (
           <div key={g.key} className="setting-row mix-row">
             <span>{g.label}</span>
-            <div className="seg seg-text seg-wrap" role="radiogroup" aria-label={g.label}>
+            <div className="style-tiles" role="radiogroup" aria-label={g.label}>
               {(
                 [
                   ["follow", "Follow", "Same as the Buttons choice in Style"],
@@ -93,9 +94,9 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
                   ...BUTTON_STYLES.filter(([v]) => g.key !== "sliders" || v === "modern" || v === "heavy"),
                 ] as [GroupStyle, string, string][]
               ).map(([v, label, tip]) => (
-                <button key={v} className={p.advanced[g.key] === v ? "on" : ""} title={tip} onClick={() => setLayout({ advanced: { ...p.advanced, [g.key as GroupKey]: v } })}>
-                  {label}
-                </button>
+                <StyleTile key={v} label={label} tip={tip} on={p.advanced[g.key] === v} onPick={() => setLayout({ advanced: { ...p.advanced, [g.key as GroupKey]: v } })}>
+                  <StyleSample kind={GROUP_KIND[g.key]} attrs={sampleAttrs(p, { ["s-" + g.key]: v === "follow" ? p.controlStyle : v })} />
+                </StyleTile>
               ))}
             </div>
           </div>
@@ -103,7 +104,7 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
         <h3 className="adv-sub">Shape and selection</h3>
         <div className="setting-row">
           <span>Player key shape</span>
-          <div className="seg seg-text" role="radiogroup" aria-label="Player key shape">
+          <div className="style-tiles" role="radiogroup" aria-label="Player key shape">
             {(
               [
                 ["default", "Default"],
@@ -111,24 +112,24 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
                 ["square", "Square"],
               ] as [ButtonShape, string][]
             ).map(([v, label]) => (
-              <button key={v} className={p.shape === v ? "on" : ""} onClick={() => setLayout({ shape: v })}>
-                {label}
-              </button>
+              <StyleTile key={v} label={label} on={p.shape === v} onPick={() => setLayout({ shape: v })}>
+                <StyleSample kind="keys" attrs={sampleAttrs(p, { shape: v })} />
+              </StyleTile>
             ))}
           </div>
         </div>
         <div className="setting-row">
           <span>Selected songs and playlists</span>
-          <div className="seg seg-text" role="radiogroup" aria-label="Selected rows">
+          <div className="style-tiles" role="radiogroup" aria-label="Selected rows">
             {(
               [
                 ["simple", "Simple"],
                 ["highlight", "Highlighted"],
               ] as [RowStyle, string][]
             ).map(([v, label]) => (
-              <button key={v} className={p.rows === v ? "on" : ""} onClick={() => setLayout({ rows: v })}>
-                {label}
-              </button>
+              <StyleTile key={v} label={label} on={p.rows === v} onPick={() => setLayout({ rows: v })}>
+                <StyleSample kind="rows" attrs={sampleAttrs(p, { rows: v })} />
+              </StyleTile>
             ))}
           </div>
         </div>
@@ -187,27 +188,31 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
             )}
           </select>
         </div>
-        <div className="setting-row">
+        <div className="setting-row mix-row">
           <span>Theme</span>
-          <select value={p.miniTheme} onChange={(e) => setLayout({ miniTheme: e.target.value as ThemeId | "" })}>
-            <option value="">Same as main window ({themeById(p.theme).name})</option>
-            {THEMES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
+          <div className="style-tiles" role="radiogroup" aria-label="Mini player theme">
+            {([["", "Same as main"], ...THEMES.map((t) => [t.id, t.name])] as [ThemeId | "", string][]).map(([v, label]) => (
+              <StyleTile key={v || "main"} label={label} tip={v ? label : `Same as main window (${themeById(p.theme).name})`} on={p.miniTheme === v} onPick={() => setLayout({ miniTheme: v })}>
+                <StyleSample kind="miniKeys" attrs={sampleAttrs(p, { theme: v || p.theme }, true)} />
+              </StyleTile>
             ))}
-          </select>
+          </div>
         </div>
-        <div className="setting-row">
+        <div className="setting-row mix-row">
           <span>Buttons</span>
-          <select value={p.miniStyle} onChange={(e) => setLayout({ miniStyle: e.target.value as ControlStyle | "" })}>
-            <option value="">Same as main window ({BUTTON_STYLES.find(([v]) => v === p.controlStyle)?.[1]})</option>
-            {BUTTON_STYLES.map(([v, label]) => (
-              <option key={v} value={v}>
-                {label}
-              </option>
+          <div className="style-tiles" role="radiogroup" aria-label="Mini player buttons">
+            {([["", "Same as main"], ...BUTTON_STYLES.map(([v, l]) => [v, l])] as [ControlStyle | "", string][]).map(([v, label]) => (
+              <StyleTile
+                key={v || "main"}
+                label={label}
+                tip={v ? label : `Same as main window (${BUTTON_STYLES.find(([x]) => x === p.controlStyle)?.[1]})`}
+                on={p.miniStyle === v}
+                onPick={() => setLayout({ miniStyle: v })}
+              >
+                <StyleSample kind="miniKeys" attrs={sampleAttrs(p, { style: v || p.controlStyle }, true)} />
+              </StyleTile>
             ))}
-          </select>
+          </div>
         </div>
         {MINI_ASPECTS.map((k) => (
           <MiniAspectRow key={k} k={k} p={p} />
@@ -280,51 +285,44 @@ function StyleTile({ label, tip, on, onPick, children }: { label: string; tip?: 
   );
 }
 
-/** A small sample of one option, drawn by the real style rules (mix.css's
- *  .pv copies): the current look with only this one setting changed. */
-function Sample({ p, k, v }: { p: LayoutPrefs; k: AspectKey | "style"; v: string }) {
-  const look: Record<string, string> = { ...p.look, style: p.controlStyle, [k]: v };
-  // Lip metal and rim shadow only show on lipped buttons.
-  if (k === "lip" || k === "lipshadow") look.style = "heavy";
-  const attrs: Record<string, string> = { "data-pv-theme": p.theme, "data-tone": themeById(p.theme)?.tone ?? "dark" };
-  for (const [a, val] of Object.entries(look)) if (val !== "theme") attrs["data-" + a] = val;
-  let body: ReactNode;
-  switch (k) {
-    case "font":
-      body = <span className="pv-font">Aa</span>;
-      break;
-    case "surface":
-      body = <span className="card pv-card" />;
-      break;
-    case "inputs":
-      body = <input className="pv-input" value="Aa" readOnly tabIndex={-1} />;
-      break;
-    case "toggles":
-      body = (
-        <span className="pill-toggle on">
-          <span className="pill-knob" />
-        </span>
-      );
-      break;
-    case "corners":
-      body = (
-        <button className="small" tabIndex={-1}>
-          Aa
-        </button>
-      );
-      break;
-    default:
-      body = (
-        <button className="primary" tabIndex={-1}>
-          Aa
-        </button>
-      );
+type Over = Record<string, string>;
+
+/** The data attributes a sample wears: the current look (or the mini's), with
+ *  "over" changed. A value of "theme" means no attribute, as on <html>. */
+function sampleAttrs(p: LayoutPrefs, over: Over, mini = false): Record<string, string> {
+  const theme = (over.theme || (mini && p.miniTheme) || p.theme) as ThemeId;
+  const style = over.style || (mini && p.miniStyle) || p.controlStyle;
+  const a: Record<string, string> = { theme, tone: themeById(theme).tone, style, shape: p.shape, rows: p.rows };
+  for (const g of GROUPS) a["s-" + g.key] = p.advanced[g.key] === "follow" ? style : p.advanced[g.key];
+  const look: Record<string, string> = { ...p.look, ...(mini ? (p.miniLook as Record<string, string>) : {}) };
+  for (const [k, v] of Object.entries(look)) if (v !== "theme") a[k] = v;
+  for (const [k, v] of Object.entries(over)) {
+    if (k === "theme" || k === "style") continue;
+    if (v === "theme") delete a[k];
+    else a[k] = v;
   }
-  return (
-    <span className="pv" aria-hidden="true" {...attrs}>
-      {body}
-    </span>
-  );
+  if (mini) a.mini = "";
+  return a;
+}
+
+const MAIN_KIND: Record<AspectKey | "style", SampleKind> = {
+  style: "button",
+  font: "font",
+  corners: "small",
+  surface: "card",
+  lip: "button",
+  lipshadow: "button",
+  inputs: "input",
+  toggles: "toggle",
+};
+const GROUP_KIND: Record<GroupKey, SampleKind> = { play: "play", skip: "skip", toggles: "toggles", status: "status", sliders: "slider", topbar: "topbar" };
+const LIPPED_KEYS: Over = { "s-play": "heavy", "s-skip": "heavy" };
+
+/** A Style-section option: the current look with only this one setting changed. */
+function Sample({ p, k, v }: { p: LayoutPrefs; k: AspectKey | "style"; v: string }) {
+  // Lip metal and rim shadow only show on lipped buttons.
+  const over: Over = k === "lip" || k === "lipshadow" ? { style: "heavy", [k]: v } : { [k]: v };
+  return <StyleSample kind={MAIN_KIND[k]} attrs={sampleAttrs(p, over)} />;
 }
 
 /** Pairings that can look weak: say so, but never block (the library's rule). */
@@ -461,25 +459,28 @@ function Presets({ p }: { p: LayoutPrefs }) {
 function MiniAspectRow({ k, p }: { k: AspectKey; p: LayoutPrefs }) {
   const a = k === "surface" ? { ...ASPECTS.surface, label: "Window" } : ASPECTS[k];
   const mainLabel = a.options.find(([v]) => v === p.look[k])?.[1] ?? "";
+  const opts: (readonly [string, string])[] = [
+    ["", "Same as main"],
+    ...a.options.filter(([v]) => k !== "surface" || MINI_SURFACES.includes(v)),
+    ...(k === "surface" ? MINI_EXTRA_SURFACES : []),
+  ];
+  const kind: SampleKind = k === "font" ? "font" : k === "lip" || k === "lipshadow" ? "miniKeys" : "mini";
+  const pick = (v: string) => {
+    const next = { ...p.miniLook } as Record<string, string>;
+    if (v === "") delete next[k];
+    else next[k] = v;
+    setLayout({ miniLook: next as Partial<Aspects> });
+  };
   return (
-    <div className="setting-row">
+    <div className="setting-row mix-row">
       <span>{a.label}</span>
-      <select
-        value={p.miniLook[k] ?? ""}
-        onChange={(e) => {
-          const next = { ...p.miniLook } as Record<string, string>;
-          if (e.target.value === "") delete next[k];
-          else next[k] = e.target.value;
-          setLayout({ miniLook: next as Partial<Aspects> });
-        }}
-      >
-        <option value="">Same as main window ({mainLabel})</option>
-        {[...a.options.filter(([v]) => k !== "surface" || MINI_SURFACES.includes(v)), ...(k === "surface" ? MINI_EXTRA_SURFACES : [])].map(([v, label]) => (
-          <option key={v} value={v}>
-            {label}
-          </option>
+      <div className="style-tiles" role="radiogroup" aria-label={"Mini player " + a.label}>
+        {opts.map(([v, label]) => (
+          <StyleTile key={v || "main"} label={label} tip={v ? label : `Same as main window (${mainLabel})`} on={(p.miniLook[k] ?? "") === v} onPick={() => pick(v)}>
+            <StyleSample kind={kind} attrs={sampleAttrs(p, { [k]: v || p.look[k], ...(kind === "miniKeys" ? LIPPED_KEYS : {}) }, true)} />
+          </StyleTile>
         ))}
-      </select>
+      </div>
     </div>
   );
 }
