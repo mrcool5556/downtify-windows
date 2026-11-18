@@ -19,11 +19,28 @@ import { ThemeToggle, setMiniActive, useLayout } from "./layout";
 import { WindowControls } from "./components/WindowControls";
 import { ChevronLeftIcon, ChevronRightIcon } from "./components/Icons";
 import { MiniPlayer } from "./components/MiniPlayer";
+import { Added, AddedCard } from "./components/AddedCard";
+import type { Track } from "./api";
 
 const LIST_SECTIONS = new Set(["tracks", "albums", "playlists", "search"]);
 
 function looksLikeLink(s: string) {
   return /^https?:\/\/\S+$/i.test(s.trim());
+}
+
+/** The library song stored in *file* (what the server answers a download with). */
+async function trackForFile(file: string): Promise<Track | null> {
+  const base = file.split(/[\\/]/).pop() || "";
+  if (!base) return null;
+  const stem = base.replace(/\.[^.]+$/, "");
+  const dash = stem.indexOf(" - ");
+  const tries = dash > 0 ? [stem.slice(dash + 3), stem] : [stem];
+  for (const search of tries) {
+    const found = await api.listTracks({ search, limit: 200 }).catch(() => [] as Track[]);
+    const hit = found.find((t) => t.file.replace(/\\/g, "/").endsWith(base));
+    if (hit) return hit;
+  }
+  return null;
 }
 
 export default function App() {
@@ -32,6 +49,7 @@ export default function App() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<string>("");
+  const [added, setAdded] = useState<Added | null>(null);
   const [libraryVersion, setLibraryVersion] = useState(0);
   const [shortcuts, setShortcuts] = useState(false);
   const { queueOpen, current, playing, shuffle, repeat } = usePlayer();
@@ -147,13 +165,30 @@ export default function App() {
       else nav.push({ section: "search", scope: {}, search: q });
       return;
     }
+    const url = query.trim();
+    setQuery("");
+    setNotice("Downloading on the server…");
+    let file: unknown;
     try {
-      await invoke("request_download", { url: query.trim() });
-      setNotice("Sent to the server. It will show up after the next sync.");
-      setQuery("");
+      file = await invoke("request_download", { url });
     } catch (e) {
-      setNotice(`Server refused the link: ${e}`);
+      // The server answers only once the download is done; a slow one runs
+      // past the request's time limit but still finishes.
+      if (String(e) === "Server unreachable" && status?.online) {
+        setNotice("");
+        setAdded({ kind: "waiting" });
+      } else setNotice(`Server refused the link: ${e}`);
+      return;
     }
+    setNotice("");
+    if (typeof file !== "string" || !file) {
+      setAdded({ kind: "waiting" });
+      return;
+    }
+    const before = await trackForFile(file);
+    if (!before) await sync(false);
+    const track = before ?? (await trackForFile(file));
+    setAdded(track ? { kind: before ? "already" : "added", track } : { kind: "unknown", name: file.split(/[\\/]/).pop() || file });
   }
 
   const online = !!status?.online;
@@ -445,6 +480,11 @@ export default function App() {
         {queueOpen && <QueuePanel online={online} />}
       </main>
 
+      {added && (
+        <div className="added-dock">
+          <AddedCard added={added} onClose={() => setAdded(null)} />
+        </div>
+      )}
       <PlayerBar online={online} onReveal={() => player.reveal()} onMini={() => setMini(true)} />
       {shortcuts && <ShortcutsOverlay onClose={() => setShortcuts(false)} />}
     </div>
