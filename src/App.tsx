@@ -166,6 +166,7 @@ export default function App() {
       return;
     }
     const url = query.trim();
+    const started = Date.now() / 1000;
     setQuery("");
     setNotice("Downloading on the server…");
     let file: unknown;
@@ -185,10 +186,16 @@ export default function App() {
       setAdded({ kind: "waiting" });
       return;
     }
-    const before = await trackForFile(file);
-    if (!before) await sync(false);
-    const track = before ?? (await trackForFile(file));
-    setAdded(track ? { kind: before ? "already" : "added", track } : { kind: "unknown", name: file.split(/[\\/]/).pop() || file });
+    let track = await trackForFile(file);
+    if (!track) {
+      await sync(false);
+      track = await trackForFile(file);
+    }
+    // A sync during a long download may already have brought the new song in,
+    // so "already there" is judged by when the server added it, not by whether
+    // this PC had it yet. 30 s of slack covers clock differences.
+    const already = !!track && track.added > 0 && track.added < started - 30;
+    setAdded(track ? { kind: already ? "already" : "added", track } : { kind: "unknown", name: file.split(/[\\/]/).pop() || file });
   }
 
   const online = !!status?.online;
