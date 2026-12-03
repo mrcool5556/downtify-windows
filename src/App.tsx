@@ -178,8 +178,13 @@ export default function App() {
       if (String(e) === "Still working on the server") {
         setNotice("");
         setAdded({ kind: "waiting" });
-      } else if (String(e) === "Server unreachable") setNotice("Couldn't reach the server – the link wasn't sent.");
+        return;
+      }
+      if (String(e) === "Server unreachable") setNotice("Couldn't reach the server – the link wasn't sent.");
       else setNotice(`Server refused the link: ${e}`);
+      // Give the link back so it can be fixed or sent again (unless something
+      // else was typed meanwhile).
+      setQuery((q) => q || url);
       return;
     }
     setNotice("");
