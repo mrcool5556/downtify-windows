@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Children, Fragment, cloneElement, isValidElement, useState, type ReactElement, type ReactNode } from "react";
 import { ButtonShape, GROUPS, GroupKey, GroupStyle, LayoutPrefs, RowStyle, ShowKey, applyMix, applyMixToMini, currentMix, setLayout, useLayout } from "../layout";
 import { ASPECTS, AspectKey, Aspects, BUTTON_STYLES, ControlStyle, MINI_ASPECTS, MINI_EXTRA_SURFACES, MINI_SURFACES, PRESETS, THEMES, ThemeId, ThemeInfo, sameMix, themeById } from "../themes";
 import { invoke } from "@tauri-apps/api/core";
@@ -52,13 +52,13 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
             <Fragment key={k}>
               <div className="setting-row mix-row">
                 <span>Buttons</span>
-                <div className="style-tiles" role="radiogroup" aria-label="Buttons">
+                <TileGroup label="Buttons">
                   {BUTTON_STYLES.map(([v, label, tip]) => (
                     <StyleTile key={v} label={label} tip={tip} on={p.controlStyle === v} onPick={() => setLayout({ controlStyle: v })}>
                       <Sample p={p} k="style" v={v} />
                     </StyleTile>
                   ))}
-                </div>
+                </TileGroup>
               </div>
               <PinnedNote p={p} what="Buttons" />
             </Fragment>
@@ -90,7 +90,7 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
         {GROUPS.map((g) => (
           <div key={g.key} className="setting-row mix-row">
             <span>{g.label}</span>
-            <div className="style-tiles" role="radiogroup" aria-label={g.label}>
+            <TileGroup label={g.label}>
               {(
                 [
                   ["follow", "Follow", "Same as the Buttons choice in Style"],
@@ -102,13 +102,13 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
                   <StyleSample kind={GROUP_KIND[g.key]} attrs={sampleAttrs(p, { ["s-" + g.key]: v === "follow" ? p.controlStyle : v })} />
                 </StyleTile>
               ))}
-            </div>
+            </TileGroup>
           </div>
         ))}
         <h3 className="adv-sub">Shape and selection</h3>
         <div className="setting-row">
           <span>Player key shape</span>
-          <div className="style-tiles" role="radiogroup" aria-label="Player key shape">
+          <TileGroup label="Player key shape">
             {(
               [
                 ["default", "Default"],
@@ -120,11 +120,11 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
                 <StyleSample kind="keys" attrs={sampleAttrs(p, { shape: v })} />
               </StyleTile>
             ))}
-          </div>
+          </TileGroup>
         </div>
         <div className="setting-row">
           <span>Selected songs and playlists</span>
-          <div className="style-tiles" role="radiogroup" aria-label="Selected rows">
+          <TileGroup label="Selected rows">
             {(
               [
                 ["simple", "Simple"],
@@ -135,7 +135,7 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
                 <StyleSample kind="rows" attrs={sampleAttrs(p, { rows: v })} />
               </StyleTile>
             ))}
-          </div>
+          </TileGroup>
         </div>
         <p className="hint">Player key shape is for the round player keys only (Corners in Style covers panels, cards and text buttons). Default keeps each style's own: a round play key when Flat, square keys when Lipped. Highlighted adds an accent bar and tint to selected rows, pressed in when the buttons are Lipped.</p>
 
@@ -194,17 +194,17 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
         </div>
         <div className="setting-row mix-row">
           <span>Theme</span>
-          <div className="style-tiles" role="radiogroup" aria-label="Mini player theme">
+          <TileGroup label="Mini player theme">
             {([["", "Same as main"], ...THEMES.map((t) => [t.id, t.name])] as [ThemeId | "", string][]).map(([v, label]) => (
               <StyleTile key={v || "main"} label={label} tip={v ? label : `Same as main window (${themeById(p.theme).name})`} on={p.miniTheme === v} onPick={() => setLayout({ miniTheme: v })}>
                 <StyleSample kind="miniKeys" attrs={sampleAttrs(p, { theme: v || p.theme }, true)} />
               </StyleTile>
             ))}
-          </div>
+          </TileGroup>
         </div>
         <div className="setting-row mix-row">
           <span>Buttons</span>
-          <div className="style-tiles" role="radiogroup" aria-label="Mini player buttons">
+          <TileGroup label="Mini player buttons">
             {([["", "Same as main"], ...BUTTON_STYLES.map(([v, l]) => [v, l])] as [ControlStyle | "", string][]).map(([v, label]) => (
               <StyleTile
                 key={v || "main"}
@@ -216,7 +216,7 @@ export function ThemePage({ settings, onSettings }: { settings: Settings; onSett
                 <StyleSample kind="miniKeys" attrs={sampleAttrs(p, { style: v || p.controlStyle }, true)} />
               </StyleTile>
             ))}
-          </div>
+          </TileGroup>
         </div>
         {MINI_ASPECTS.map((k) => (
           <MiniAspectRow key={k} k={k} p={p} />
@@ -254,26 +254,53 @@ function AspectRow<K extends AspectKey>({ k, p, value, onChange }: { k: K; p: La
   return (
     <div className="setting-row mix-row">
       <span>{a.label}</span>
-      <div className="style-tiles" role="radiogroup" aria-label={a.label}>
+      <TileGroup label={a.label}>
         {a.options.map(([v, label]) => (
           <StyleTile key={v} label={label} on={value === v} onPick={() => onChange(v as Aspects[K])}>
             <Sample p={p} k={k} v={v} />
           </StyleTile>
         ))}
-      </div>
+      </TileGroup>
+    </div>
+  );
+}
+
+/** A row of tiles, one Tab stop like a set of radio buttons: Tab lands on the
+ *  picked tile (or the first), the arrow keys move along the row and pick. */
+function TileGroup({ label, children }: { label: string; children: ReactNode }) {
+  const tiles = Children.toArray(children).filter(isValidElement) as ReactElement<{ on: boolean; tabbable?: boolean }>[];
+  const anyOn = tiles.some((t) => t.props.on);
+  return (
+    <div
+      className="style-tiles"
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={(e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!step) return;
+        const all = [...e.currentTarget.querySelectorAll<HTMLElement>(":scope > .style-opt")];
+        const at = all.indexOf(document.activeElement as HTMLElement);
+        if (at < 0) return;
+        e.preventDefault();
+        const next = all[(at + step + all.length) % all.length];
+        next.focus();
+        next.click();
+      }}
+    >
+      {tiles.map((t, i) => cloneElement(t, { tabbable: t.props.on || (!anyOn && i === 0) }))}
     </div>
   );
 }
 
 /** One option as a fixed-size tile: a live sample on top, its name below.
  *  Every tile is the same size, so nothing moves when you pick one. */
-function StyleTile({ label, tip, on, onPick, children }: { label: string; tip?: string; on: boolean; onPick: () => void; children: ReactNode }) {
+function StyleTile({ label, tip, on, onPick, tabbable, children }: { label: string; tip?: string; on: boolean; onPick: () => void; tabbable?: boolean; children: ReactNode }) {
   return (
     <div
       className={"style-opt" + (on ? " on" : "")}
       role="radio"
       aria-checked={on}
-      tabIndex={0}
+      tabIndex={tabbable ? 0 : -1}
       title={tip ?? label}
       onClick={onPick}
       onKeyDown={(e) => {
@@ -500,13 +527,13 @@ function MiniAspectRow({ k, p }: { k: AspectKey; p: LayoutPrefs }) {
   return (
     <div className="setting-row mix-row">
       <span>{a.label}</span>
-      <div className="style-tiles" role="radiogroup" aria-label={"Mini player " + a.label}>
+      <TileGroup label={"Mini player " + a.label}>
         {opts.map(([v, label]) => (
           <StyleTile key={v || "main"} label={label} tip={v ? label : `Same as main window (${mainLabel})`} on={(p.miniLook[k] ?? "") === v} onPick={() => pick(v)}>
             <StyleSample kind={kind} attrs={sampleAttrs(p, { [k]: v || p.look[k], ...(kind === "miniKeys" ? LIPPED_KEYS : {}) }, true)} />
           </StyleTile>
         ))}
-      </div>
+      </TileGroup>
     </div>
   );
 }
