@@ -1670,6 +1670,10 @@ h2.has-menu {
   gap: 20px;
   width: 100%;
   align-items: flex-start;
+  /* The browser's scroll anchoring would hold the always-visible (sticky)
+     menu still and slide the page whenever Save look appears or goes;
+     Theme-page tiles keep themselves in place instead (keepInPlace). */
+  overflow-anchor: none;
 }
 .settings-nav {
   width: 170px;

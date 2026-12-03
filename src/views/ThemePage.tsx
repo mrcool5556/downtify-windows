@@ -302,11 +302,11 @@ function StyleTile({ label, tip, on, onPick, tabbable, children }: { label: stri
       aria-checked={on}
       tabIndex={tabbable ? 0 : -1}
       title={tip ?? label}
-      onClick={onPick}
+      onClick={(e) => keepInPlace(e.currentTarget, onPick)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onPick();
+          keepInPlace(e.currentTarget, onPick);
         }
       }}
     >
@@ -314,6 +314,32 @@ function StyleTile({ label, tip, on, onPick, tabbable, children }: { label: stri
       <span className="style-opt-name">{label}</span>
     </div>
   );
+}
+
+/** Run a pick, then scroll so `el` stays where it was on screen. A new font or
+ *  window style resizes everything above it, which would otherwise slide the
+ *  row out from under the mouse. */
+function keepInPlace(el: HTMLElement, pick: () => void) {
+  const before = el.getBoundingClientRect().top;
+  const settle = () => {
+    if (!el.isConnected) return;
+    const moved = el.getBoundingClientRect().top - before;
+    if (Math.abs(moved) < 1) return;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowY;
+      if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) {
+        p.scrollTop += moved;
+        return;
+      }
+    }
+    window.scrollBy(0, moved);
+  };
+  pick();
+  // setLayout applies the look at once, so most of the shift can be undone
+  // before anything is drawn; check again once React has re-rendered (a note
+  // appearing or going away moves things too).
+  settle();
+  requestAnimationFrame(() => requestAnimationFrame(settle));
 }
 
 type Over = Record<string, string>;
