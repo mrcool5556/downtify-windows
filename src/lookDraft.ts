@@ -36,15 +36,14 @@ const stable = (v: unknown): string =>
   );
 const same = (a: Look, b: Look) => stable(a) === stable(b);
 
-// Survives a restart, so tries made before closing the app can still be undone.
-let saved: Look | null = (() => {
-  try {
-    const raw = localStorage.getItem(STORE);
-    return raw ? (JSON.parse(raw) as Look) : null;
-  } catch {
-    return null;
-  }
-})();
+// Lives only while the app runs: closing the app keeps the look on screen.
+// (Older versions stored it; drop that copy so it can't come back.)
+try {
+  localStorage.removeItem(STORE);
+} catch {
+  /* fine */
+}
+let saved: Look | null = null;
 let asking: (() => void) | null = null;
 const listeners = new Set<() => void>();
 let snap = { dirty: false, asking: false };
@@ -57,16 +56,9 @@ function publish() {
   }
 }
 onLayout(publish);
-publish(); // unsaved tries from before a restart show straight away
 
 function remember(look: Look | null) {
   saved = look;
-  try {
-    if (look) localStorage.setItem(STORE, JSON.stringify(look));
-    else localStorage.removeItem(STORE);
-  } catch {
-    /* fine */
-  }
   publish();
 }
 
