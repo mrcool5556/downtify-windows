@@ -318,6 +318,31 @@ pub fn ids_for_files(conn: &Connection, files: &[String]) -> Result<Vec<String>,
     Ok(out)
 }
 
+/// The library song stored in `path`, as the server names a file it just
+/// downloaded: the library's own relative path, or a full path on the server
+/// that ends with it. Failing both, the same file name in any folder (newest
+/// first). Whole names only, so "Hex.mp3" never matches "Bloody Hex.mp3".
+pub fn track_for_file(conn: &Connection, path: &str) -> Result<Option<Track>, String> {
+    let path = path.replace('\\', "/");
+    let base = path.rsplit('/').next().unwrap_or("").to_string();
+    if base.is_empty() {
+        return Ok(None);
+    }
+    let f = "json_extract(t.json, '$.file')";
+    let sql = format!(
+        "{TRACK_SELECT} WHERE t.orphaned = 0 AND (
+            {f} = ?1
+            OR substr(?1, -length({f}) - 1) = '/' || {f}
+            OR {f} = ?2
+            OR substr({f}, -length(?2) - 1) = '/' || ?2)
+         ORDER BY ({f} = ?1) DESC, (substr(?1, -length({f}) - 1) = '/' || {f}) DESC, t.added DESC
+         LIMIT 1"
+    );
+    conn.query_row(&sql, params![path, base], row_to_track)
+        .optional()
+        .map_err(|e| e.to_string())
+}
+
 pub fn set_playlist_tracks(conn: &Connection, name: &str, ids: &[String]) -> Result<(), String> {
     conn.execute(
         "UPDATE playlists SET track_ids = ?1, count = ?2 WHERE name = ?3",

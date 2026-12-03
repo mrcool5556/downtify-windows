@@ -29,19 +29,7 @@ function looksLikeLink(s: string) {
 }
 
 /** The library song stored in *file* (what the server answers a download with). */
-async function trackForFile(file: string): Promise<Track | null> {
-  const base = file.split(/[\\/]/).pop() || "";
-  if (!base) return null;
-  const stem = base.replace(/\.[^.]+$/, "");
-  const dash = stem.indexOf(" - ");
-  const tries = dash > 0 ? [stem.slice(dash + 3), stem] : [stem];
-  for (const search of tries) {
-    const found = await api.listTracks({ search, limit: 200 }).catch(() => [] as Track[]);
-    const hit = found.find((t) => t.file.replace(/\\/g, "/").endsWith(base));
-    if (hit) return hit;
-  }
-  return null;
-}
+const trackForFile = (file: string): Promise<Track | null> => api.trackForFile(file).catch(() => null);
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);

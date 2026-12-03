@@ -118,6 +118,7 @@ pub fn run() {
             commands::sync_library,
             commands::library_summary,
             commands::list_tracks,
+            commands::track_for_file,
             commands::list_albums,
             commands::list_artists,
             commands::list_playlists,

@@ -261,6 +261,13 @@ pub fn list_tracks(state: State<AppState>, filter: TrackFilter) -> Result<Vec<db
     )
 }
 
+/// The library song for a file the server named (see db::track_for_file).
+#[tauri::command]
+pub fn track_for_file(state: State<AppState>, file: String) -> Result<Option<db::Track>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::track_for_file(&conn, &file)
+}
+
 #[tauri::command]
 pub fn list_albums(state: State<AppState>, artist_id: Option<String>) -> Result<Vec<db::Album>, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
