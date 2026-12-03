@@ -1150,7 +1150,7 @@ pub async fn request_download(state: State<'_, AppState>, url: String) -> Result
         })
         .collect();
     client
-        .send_json(reqwest::Method::POST, &format!("/api/download/url?url={encoded}"), &serde_json::json!({}))
+        .send_json_long(reqwest::Method::POST, &format!("/api/download/url?url={encoded}"), &serde_json::json!({}))
         .await
         .map_err(String::from)
 }

@@ -237,6 +237,9 @@ pub async fn login(base: &str, username: &str, password: &str) -> Result<(String
     Ok((session, user))
 }
 
+/// What `Client::send_json_long` says when the server is still working on it.
+pub const TIMED_OUT: &str = "Still working on the server";
+
 #[derive(Debug)]
 pub enum ApiError {
     /// 401: the device was unpaired or the token is wrong.
@@ -336,6 +339,29 @@ impl Client {
         path: &str,
         body: &Value,
     ) -> Result<Value, ApiError> {
+        self.send_json_with(method, path, body, false).await
+    }
+
+    /// Like `send_json`, for a request the server answers only once a long job
+    /// is done (downloading a pasted link). Running out of time there, ours or
+    /// a proxy's (504, Cloudflare's 524), means "still working", not "offline":
+    /// it comes back as `Other(TIMED_OUT)`.
+    pub async fn send_json_long(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: &Value,
+    ) -> Result<Value, ApiError> {
+        self.send_json_with(method, path, body, true).await
+    }
+
+    async fn send_json_with(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: &Value,
+        long: bool,
+    ) -> Result<Value, ApiError> {
         let resp = self
             .http
             .request(method, format!("{}{}", self.base, path))
@@ -344,7 +370,9 @@ impl Client {
             .send()
             .await
             .map_err(|e| {
-                if e.is_connect() || e.is_timeout() {
+                if long && e.is_timeout() && !e.is_connect() {
+                    ApiError::Other(TIMED_OUT.into())
+                } else if e.is_connect() || e.is_timeout() {
                     ApiError::Offline
                 } else {
                     ApiError::Other(e.to_string())
@@ -352,6 +380,9 @@ impl Client {
             })?;
         if resp.status().as_u16() == 401 {
             return Err(ApiError::Unpaired);
+        }
+        if long && matches!(resp.status().as_u16(), 504 | 524) {
+            return Err(ApiError::Other(TIMED_OUT.into()));
         }
         if !resp.status().is_success() {
             return Err(ApiError::Other(read_error(resp).await));

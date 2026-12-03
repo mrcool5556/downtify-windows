@@ -174,11 +174,12 @@ export default function App() {
       file = await invoke("request_download", { url });
     } catch (e) {
       // The server answers only once the download is done; a slow one runs
-      // past the request's time limit but still finishes.
-      if (String(e) === "Server unreachable" && status?.online) {
+      // past the request's time limit but still finishes (see send_json_long).
+      if (String(e) === "Still working on the server") {
         setNotice("");
         setAdded({ kind: "waiting" });
-      } else setNotice(`Server refused the link: ${e}`);
+      } else if (String(e) === "Server unreachable") setNotice("Couldn't reach the server – the link wasn't sent.");
+      else setNotice(`Server refused the link: ${e}`);
       return;
     }
     setNotice("");
