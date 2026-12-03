@@ -28,7 +28,13 @@ type Look = Pick<LayoutPrefs, (typeof KEYS)[number]>;
 
 const STORE = "downtify.lookSaved";
 const pick = (p: LayoutPrefs): Look => Object.fromEntries(KEYS.map((k) => [k, p[k]])) as Look;
-const same = (a: Look, b: Look) => JSON.stringify(a) === JSON.stringify(b);
+/** JSON with object keys sorted: picking a setting away and back can reorder
+ *  them (e.g. miniLook), which isn't a change. */
+const stable = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) =>
+    x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x,
+  );
+const same = (a: Look, b: Look) => stable(a) === stable(b);
 
 // Survives a restart, so tries made before closing the app can still be undone.
 let saved: Look | null = (() => {
