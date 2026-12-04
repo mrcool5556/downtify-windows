@@ -3569,3 +3569,41 @@ details.adv > summary h2 {
     transition: none;
   }
 }
+
+/* Sidebar playlist order: sort button, drag-to-reorder marks, and the "Set to custom" hint. */
+.sidebar-title-btns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.sidebar-title .sortbtn {
+  font-size: 13px;
+  padding: 0 6px;
+  line-height: 1;
+}
+.sidebar-collapsed .sidebar-title .sortbtn {
+  display: none;
+}
+.sidebar-playlists .pl.pl-dragging {
+  opacity: 0.4;
+}
+.sidebar-playlists .pl.pl-ins-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.sidebar-playlists .pl.pl-ins-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.sort-hint {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 8px;
+  background: var(--bg-2, var(--bg));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  white-space: nowrap;
+}

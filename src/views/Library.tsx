@@ -37,6 +37,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useUpdates } from "../updates";
 import { Section, nav, useNav } from "../nav";
 import { setLayout } from "../layout";
+import { PlaylistSort, SORT_LABELS, notePlaylists, plKey, renameKey, saveOrder, setSort, sortSection, usePlaylistOrder } from "../playlistOrder";
 
 interface Scope {
   album?: Album;
@@ -58,6 +59,8 @@ const SECTION_TITLE: Record<Section, string> = {
 };
 
 const DRAG_MIME = "application/x-downtify-tracks";
+/** A playlist being dragged to a new place in the sidebar. */
+const PL_MIME = "application/x-downtify-playlist";
 
 interface DragPayload {
   ids: string[];
@@ -112,6 +115,12 @@ export function Library({
   const [sharing, setSharing] = useState<PlaylistSummary | null>(null);
   const [publicOpen, setPublicOpen] = useState(false);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  // Dragging playlists in the sidebar to reorder them (Custom sort only).
+  const plOrder = usePlaylistOrder();
+  const [plDrag, setPlDrag] = useState<{ key: string; sec: string } | null>(null);
+  const [plDropAt, setPlDropAt] = useState<{ key: string; after: boolean } | null>(null);
+  const [sortHint, setSortHint] = useState<{ x: number; y: number } | null>(null);
+  const [sortHintHeld, setSortHintHeld] = useState(false);
   const { player, revealNonce, context, current, lyricsOpen } = usePlayer();
   const [revealPending, setRevealPending] = useState(false);
   const layout = useLayout();
@@ -261,6 +270,12 @@ export function Library({
     }).then((u) => (un = u));
     return () => un?.();
   }, []);
+  useEffect(() => notePlaylists(playlists), [playlists]);
+  useEffect(() => {
+    if (!sortHint || sortHintHeld) return; // stays while the mouse is on it
+    const t = setTimeout(() => setSortHint(null), 4000);
+    return () => clearTimeout(t);
+  }, [sortHint, sortHintHeld]);
   const reloadPlaylists = useCallback((list?: PlaylistSummary[]) => {
     if (list) setPlaylists(list);
     else api.listPlaylists().then(setPlaylists).catch(() => {});
@@ -379,6 +394,8 @@ export function Library({
     }
     try {
       const list = await playlistsApi.rename(renaming.name, value);
+      const old = playlists.find((x) => x.name === renaming.name);
+      if (old) renameKey(plKey(old), plKey({ ...old, name: value }));
       reloadPlaylists(list);
       if (scope.playlist?.name === renaming.name) {
         const p = list.find((x) => x.name === value);
@@ -597,6 +614,38 @@ export function Library({
   const headerPlaylist = scope.playlist ? (playlists.find((x) => x.name === scope.playlist!.name) ?? scope.playlist) : undefined;
 
   const collapsed = layout.sidebarCollapsed;
+  const orderedItems = (sec: PlSection) => (sec.key === "mine" || sec.key === "shared" ? sortSection(sec.items, plOrder) : sec.items);
+  const canDragPl = (secKey: string, p: PlaylistSummary) => (secKey === "mine" || secKey === "shared") && !p.liked && renaming?.name !== p.name;
+  /** Switch to Custom: the saved custom order if there is one, else the order on screen now. */
+  const toCustom = () => {
+    if (plOrder.order.length) return setSort("custom");
+    const keys = sidebarSections(playlists, true, username, layout.showOthersPlaylists)
+      .filter((sec) => sec.key === "mine" || sec.key === "shared")
+      .flatMap((sec) => orderedItems(sec).filter((p) => !p.liked).map(plKey));
+    setSort("custom", keys);
+  };
+  const sortMenu = (): MenuItem[] =>
+    (["custom", "recent", "az"] as PlaylistSort[]).map((k) => ({
+      label: SORT_LABELS[k],
+      checked: plOrder.sort === k,
+      onClick: () => (k === "custom" ? toCustom() : setSort(k)),
+    }));
+  function dropPlaylist(e: React.DragEvent, sec: PlSection, target: PlaylistSummary) {
+    e.preventDefault();
+    const drag = plDrag;
+    const at = plDropAt;
+    setPlDrag(null);
+    setPlDropAt(null);
+    if (!drag || drag.sec !== sec.key || target.liked) return;
+    const keys = orderedItems(sec)
+      .filter((p) => !p.liked)
+      .map(plKey)
+      .filter((k) => k !== drag.key);
+    const i = keys.indexOf(plKey(target));
+    if (i < 0) return;
+    keys.splice(i + (at?.after ? 1 : 0), 0, drag.key);
+    saveOrder(keys);
+  }
   return (
     <div className={`library density-${layout.density} ${layout.rowArt ? "" : "no-row-art"} ${collapsed ? "sidebar-collapsed" : ""}`}>
       {ctx.menu}
@@ -616,9 +665,21 @@ export function Library({
         </button>
         <div className="sidebar-title">
           <span className="lbl">Your playlists</span>
+          <span className="sidebar-title-btns">
+          <button
+            className="icon sortbtn"
+            title={`Sort playlists: ${SORT_LABELS[plOrder.sort]}`}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              ctx.open({ clientX: r.left, clientY: r.bottom + 4, preventDefault() {}, stopPropagation() {} }, sortMenu());
+            }}
+          >
+            ⇅
+          </button>
           <button className="icon plus" title={online ? "New playlist" : "Needs the server"} disabled={!online} onClick={() => setNewPlaylist({ open: true, name: "" })}>
             +
           </button>
+          </span>
         </div>
         {newPlaylist?.open && (
           <form
@@ -651,13 +712,41 @@ export function Library({
                   </small>
                 </button>
               )}
-              {sec.items.map((p) => (
+              {orderedItems(sec).map((p) => (
             <button
               key={p.name}
-              className={`pl ${scope.playlist?.name === p.name ? "active" : ""} ${dropTarget === p.name ? "drop" : ""} ${isEditable(p) || (p.liked && p.mine) ? "" : "locked"}`}
+              className={`pl ${scope.playlist?.name === p.name ? "active" : ""} ${dropTarget === p.name ? "drop" : ""} ${isEditable(p) || (p.liked && p.mine) ? "" : "locked"} ${plDrag?.key === plKey(p) ? "pl-dragging" : ""} ${plDropAt?.key === plKey(p) ? (plDropAt.after ? "pl-ins-after" : "pl-ins-before") : ""}`}
               onClick={() => openPlaylist(p)}
               onContextMenu={(e) => ctx.open(e, playlistMenu(p))}
+              draggable={canDragPl(sec.key, p)}
+              onDragStart={(e) => {
+                if (!canDragPl(sec.key, p)) return;
+                if (plOrder.sort !== "custom") {
+                  // Only the Custom order can be dragged; offer to switch.
+                  e.preventDefault();
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setSortHint({ x: r.right + 6, y: r.top });
+                  return;
+                }
+                e.dataTransfer.setData(PL_MIME, plKey(p));
+                e.dataTransfer.effectAllowed = "move";
+                setPlDrag({ key: plKey(p), sec: sec.key });
+              }}
+              onDragEnd={() => {
+                setPlDrag(null);
+                setPlDropAt(null);
+              }}
               onDragOver={(e) => {
+                if (plDrag && e.dataTransfer.types.includes(PL_MIME)) {
+                  if (plDrag.sec !== sec.key || p.liked) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const after = e.clientY > r.top + r.height / 2;
+                  const k = plKey(p);
+                  if (plDropAt?.key !== k || plDropAt.after !== after) setPlDropAt({ key: k, after });
+                  return;
+                }
                 if (e.dataTransfer.types.includes(DRAG_MIME)) {
                   e.preventDefault();
                   e.dataTransfer.dropEffect = p.liked && p.mine ? "copy" : isEditable(p) ? (e.shiftKey ? "move" : "copy") : "none";
@@ -665,7 +754,7 @@ export function Library({
                 }
               }}
               onDragLeave={() => setDropTarget((t) => (t === p.name ? null : t))}
-              onDrop={(e) => dropOnPlaylist(e, p)}
+              onDrop={(e) => (plDrag && e.dataTransfer.types.includes(PL_MIME) ? dropPlaylist(e, sec, p) : dropOnPlaylist(e, p))}
               title={`${playlistLabel(p)} · ${p.local_count}/${p.count} on this PC${isEditable(p) ? "" : p.liked && p.mine ? " · drop songs here to like them" : " · imported, not editable"}`}
             >
               <PlaylistArt p={p} size={28} />
@@ -694,6 +783,21 @@ export function Library({
             </div>
           ))}
           {playlists.length === 0 && <div className="sidebar-empty">No playlists yet</div>}
+          {sortHint && (
+            <div className="sort-hint" style={{ left: sortHint.x, top: sortHint.y }} onMouseEnter={() => setSortHintHeld(true)} onMouseLeave={() => setSortHintHeld(false)}>
+              <span>Sorted {plOrder.sort === "az" ? "A–Z" : "by recently added"}</span>
+              <button
+                className="small primary"
+                onClick={() => {
+                  toCustom();
+                  setSortHint(null);
+                  setSortHintHeld(false);
+                }}
+              >
+                Set to custom
+              </button>
+            </div>
+          )}
         </div>
         <div className="sidebar-foot">
           <div className="conn lbl" title={online ? "The server is reachable" : "The server is not reachable; downloaded songs still play"}>
@@ -993,7 +1097,7 @@ export function Library({
                   </h3>
                 )}
                 <div className="grid">
-                  {sec.items.map((p) => (
+                  {orderedItems(sec).map((p) => (
                     <button key={p.name} className="tile" onClick={() => openPlaylist(p)} onContextMenu={(e) => ctx.open(e, playlistMenu(p))}>
                       <PlaylistArt p={p} size={0} />
                       <div className="tile-title" title={playlistLabel(p)}>
