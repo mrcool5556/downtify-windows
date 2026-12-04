@@ -2,7 +2,7 @@
 
 Passing ideas, parked with enough detail to pick up later. Newest first.
 
-## Live progress on the Downloads page (2026-12-03)
+## Live progress on the Downloads page (2026-12-03) — DONE
 
 **Want:** when you start a download and open Downloads, the song is already listed while it downloads, with a highlighted progress bar across its row. When it finishes, the row stays highlighted until you press the Clear button at the top of the page.
 
