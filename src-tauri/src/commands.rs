@@ -262,6 +262,19 @@ pub fn list_tracks(state: State<AppState>, filter: TrackFilter) -> Result<Vec<db
 }
 
 /// The library song for a file the server named (see db::track_for_file).
+/// Library songs by id, in the order asked; ids not in the library are skipped.
+#[tauri::command]
+pub fn tracks_by_ids(state: State<AppState>, ids: Vec<String>) -> Result<Vec<db::Track>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in &ids {
+        if let Some(t) = db::get_track(&conn, id)? {
+            out.push(t);
+        }
+    }
+    Ok(out)
+}
+
 #[tauri::command]
 pub fn track_for_file(state: State<AppState>, file: String) -> Result<Option<db::Track>, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;

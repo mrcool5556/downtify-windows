@@ -3607,3 +3607,40 @@ details.adv > summary h2 {
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* Downloads page: songs still downloading show a bar filling across the row; songs that
+   just finished stay tinted (with an accent edge) until "Clear finished". */
+table.tracks tr.dlmark-active,
+table.tracks tr.dlmark-queued {
+  background-image: linear-gradient(color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--accent) 20%, transparent)),
+    linear-gradient(var(--accent), var(--accent));
+  background-size: var(--dl-pct, 0%) 100%, var(--dl-pct, 0%) 2px;
+  background-position: left top, left bottom;
+  background-repeat: no-repeat;
+  transition: background-size 0.3s linear;
+}
+table.tracks tr.dlmark-queued td {
+  opacity: 0.6;
+}
+table.tracks tr.dlmark-done {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+table.tracks tr.dlmark-active td:first-child,
+table.tracks tr.dlmark-done td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.dl-head-btns {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+.dl-head-btns .dl-clear {
+  min-width: 10.5em;
+}
+.downloads h3 small {
+  font-variant-numeric: tabular-nums;
+}
+/* `.sidebar small` greys small text; the count badge must keep its own colour. */
+.sidebar small.badge {
+  color: var(--on-accent);
+}

@@ -119,6 +119,7 @@ pub fn run() {
             commands::library_summary,
             commands::list_tracks,
             commands::track_for_file,
+            commands::tracks_by_ids,
             commands::list_albums,
             commands::list_artists,
             commands::list_playlists,

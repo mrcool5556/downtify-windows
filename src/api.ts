@@ -140,6 +140,7 @@ export const api = {
   listTracks: (filter: TrackFilter) => invoke<Track[]>("list_tracks", { filter }),
   /** The library song in a file the server named (null if not synced yet). */
   trackForFile: (file: string) => invoke<Track | null>("track_for_file", { file }),
+  tracksByIds: (ids: string[]) => invoke<Track[]>("tracks_by_ids", { ids }),
   listAlbums: (artistId?: string) => invoke<Album[]>("list_albums", { artistId: artistId ?? null }),
   listArtists: () => invoke<Artist[]>("list_artists"),
   listPlaylists: () => invoke<PlaylistSummary[]>("list_playlists"),

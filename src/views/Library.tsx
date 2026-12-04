@@ -1010,9 +1010,10 @@ export function Library({
           />
         ) : section === "downloads" ? (
           <Downloads
-            renderTable={(local) => (
+            renderTable={(local, rowMark) => (
               <TrackTable
                 tracks={local}
+                rowMark={rowMark}
                 online={online}
                 showAlbum
                 onPlay={(i, list) => player.playList(list, i, { section: "downloads", scope: {}, search: "", localOnly: true })}
@@ -1896,8 +1897,11 @@ function TrackTable({
   openMenu,
   addToPlaylist,
   removeFromPlaylist,
+  rowMark,
 }: ListProps & {
   showAlbum: boolean;
+  /** Extra look for some rows (the Downloads page's progress and "just finished" marks). */
+  rowMark?: (t: Track) => { className: string; pct?: number } | undefined;
   compact?: boolean;
   /** Show each song's place in the list (playlists). */
   numbered?: boolean;
@@ -2035,10 +2039,12 @@ function TrackTable({
           const isCurrent = current?.id === t.id;
           const playable = !!t.local_path || online;
           const drop = dropAt?.i === i ? (dropAt.after ? "drop-after" : "drop-before") : "";
+          const mark = rowMark?.(t);
           return (
             <tr
               key={rows[i].key}
-              className={`${t.local_path ? "local" : "remote"} ${isCurrent ? "current" : ""} ${sel.isSelected(i) ? "selected" : ""} ${playable ? "" : "unplayable"} ${drop}`}
+              className={`${t.local_path ? "local" : "remote"} ${isCurrent ? "current" : ""} ${sel.isSelected(i) ? "selected" : ""} ${playable ? "" : "unplayable"} ${drop} ${mark?.className ?? ""}`}
+              style={mark?.pct !== undefined ? ({ "--dl-pct": `${mark.pct}%` } as React.CSSProperties) : undefined}
               data-track-id={t.id}
               onClick={(e) => sel.click(e, i)}
               onDoubleClick={() => playable && onPlay(i)}
