@@ -176,6 +176,10 @@ export default function App() {
       return;
     }
     setNotice("");
+    // The server says so itself when the song was already in the library
+    // (asked with skip_if_in_library); otherwise it answers with the file.
+    const owned = !!file && typeof file === "object" && (file as { status?: unknown }).status === "already_in_library";
+    if (owned) file = (file as { filename?: unknown }).filename;
     if (typeof file !== "string" || !file) {
       setAdded({ kind: "waiting" });
       return;
@@ -185,10 +189,10 @@ export default function App() {
       await sync(false);
       track = await trackForFile(file);
     }
-    // A sync during a long download may already have brought the new song in,
-    // so "already there" is judged by when the server added it, not by whether
-    // this PC had it yet. 30 s of slack covers clock differences.
-    const already = !!track && track.added > 0 && track.added < started - 30;
+    // Older servers don't say. A sync during a long download may already have
+    // brought the new song in, so "already there" is judged by when the server
+    // added it, not by whether this PC had it yet (30 s of slack for clocks).
+    const already = owned || (!!track && track.added > 0 && track.added < started - 30);
     setAdded(track ? { kind: already ? "already" : "added", track } : { kind: "unknown", name: file.split(/[\\/]/).pop() || file });
   }
 

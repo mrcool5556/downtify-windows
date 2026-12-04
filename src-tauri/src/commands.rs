@@ -1157,7 +1157,14 @@ pub async fn request_download(state: State<'_, AppState>, url: String) -> Result
         })
         .collect();
     client
-        .send_json_long(reqwest::Method::POST, &format!("/api/download/url?url={encoded}"), &serde_json::json!({}))
+        // A song already in the library comes straight back as
+        // {"status": "already_in_library", "filename": …} instead of being
+        // downloaded again (server 3.15+; older ones ignore the hint).
+        .send_json_long(
+            reqwest::Method::POST,
+            &format!("/api/download/url?url={encoded}"),
+            &serde_json::json!({ "skip_if_in_library": true }),
+        )
         .await
         .map_err(String::from)
 }
