@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { taskProgress } from "../taskProgress";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { LyricsView } from "../components/LyricsView";
 import {
   Album,
@@ -1076,7 +1077,11 @@ export function trackMenu(
     });
   }
   if (!allLocal) items.push({ label: label("Download to this PC"), disabled: !env.online, onClick: () => downloadsApi.download(tracks.filter((t) => !t.local_path).map((t) => t.id)) });
-  if (anyLocal) items.push({ label: label("Remove from this PC"), onClick: () => downloadsApi.removeLocal(tracks.filter((t) => t.local_path).map((t) => t.id)) });
+  if (anyLocal) {
+    const paths = tracks.map((t) => t.local_path).filter((p): p is string => !!p);
+    items.push({ label: paths.length > 1 ? `Show in File Explorer (${paths.length})` : "Show in File Explorer", onClick: () => revealItemInDir(paths).catch(() => {}) });
+    items.push({ label: label("Remove from this PC"), onClick: () => downloadsApi.removeLocal(tracks.filter((t) => t.local_path).map((t) => t.id)) });
+  }
   if (one) {
     items.push({ separator: true });
     items.push({
