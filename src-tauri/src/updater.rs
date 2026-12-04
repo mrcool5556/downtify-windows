@@ -112,6 +112,59 @@ fn emit(app: &AppHandle, stage: &str, received: u64, total: u64, message: &str) 
     );
 }
 
+/// PowerShell's -EncodedCommand form: base64 of the script as UTF-16LE (no quoting to get wrong).
+fn encode_ps(script: &str) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let mut out = String::with_capacity(bytes.len() * 4 / 3 + 4);
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+/// Start the update helper so it outlives this app. Windows keeps the app in a
+/// job object (not one we create), and everything started from it normally dies with
+/// it: the helper must not, since it runs the installer after we quit.
+/// First ask for a breakaway from the job; if the job forbids that, have
+/// Windows' own process service (WMI) start it, which is outside any job of ours.
+fn start_outside_job(script: &str) -> Result<(), String> {
+    let encoded = encode_ps(script);
+    let args = ["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded];
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000 | 0x0100_0000); // CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB
+    }
+    if cmd.spawn().is_ok() {
+        return Ok(());
+    }
+    // Breakaway refused: go through WMI, and wait until it says the helper started.
+    let line = format!("powershell {}", args.join(" "));
+    let wmi = format!(
+        "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='{}'}}; exit $r.ReturnValue",
+        line.replace('\'', "''")
+    );
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encode_ps(&wmi)]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let status = cmd.status().map_err(|e| format!("Could not start the installer: {e}"))?;
+    if !status.success() {
+        return Err(format!("Could not start the installer (Windows said {})", status.code().unwrap_or(-1)));
+    }
+    Ok(())
+}
+
 /// Download, verify and run the newest release's installer, then quit so
 /// it can replace this copy. The installer starts the new version.
 pub async fn install(app: AppHandle, release: Release) -> Result<(), String> {
@@ -158,22 +211,16 @@ pub async fn install(app: AppHandle, release: Release) -> Result<(), String> {
     }
 
     emit(&app, "installing", total, total, "Installing");
-    // Hand off to a detached PowerShell: wait for us to exit, run the
-    // installer silently, then start the (updated) app at the same path.
+    // Hand off to a hidden PowerShell: wait for us to exit, run the installer
+    // silently, then start the (updated) app at the same path.
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let script = format!(
-        "Start-Sleep -Milliseconds 1500; Start-Process -FilePath '{}' -ArgumentList '/S' -Wait; Start-Process -FilePath '{}'",
+        "Wait-Process -Id {} -Timeout 30 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500; Start-Process -FilePath '{}' -ArgumentList '/S' -Wait; Start-Process -FilePath '{}'",
+        std::process::id(),
         path.to_string_lossy().replace('\'', "''"),
         exe.to_string_lossy().replace('\'', "''"),
     );
-    let mut cmd = std::process::Command::new("powershell");
-    cmd.args(["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", &script]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000 | 0x0000_0008); // CREATE_NO_WINDOW | DETACHED_PROCESS
-    }
-    cmd.spawn().map_err(|e| format!("Could not start the installer: {e}"))?;
+    start_outside_job(&script)?;
     emit(&app, "restarting", total, total, "Restarting");
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     app.exit(0);
