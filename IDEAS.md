@@ -2,6 +2,10 @@
 
 Passing ideas, parked with enough detail to pick up later. Newest first.
 
+## Live progress on the Downloads page (2026-12-03)
+
+**Want:** when you start a download and open Downloads, the song is already listed while it downloads, with a highlighted progress bar across its row. When it finishes, the row stays highlighted until you press the Clear button at the top of the page.
+
 ## Lyrics page (2026-11-07) — DONE (mic button in the player bar)
 
 **Want:** a lyrics view that sits over the main list (playlist area), opened from a button in the player bar to the right of the song time.
