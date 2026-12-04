@@ -1150,6 +1150,8 @@ export function trackMenu(
     addToPlaylist: (name: string, ids: string[]) => Promise<void>;
     removeFromPlaylist?: (name: string, ids: string[], entries?: PlaylistEntry[]) => Promise<void>;
     extra?: MenuItem[];
+    /** The row that was right-clicked (Show in File Explorer opens just that one). */
+    clicked?: Track;
   },
 ): MenuItem[] {
   const player = playerSingleton;
@@ -1183,8 +1185,13 @@ export function trackMenu(
   }
   if (!allLocal) items.push({ label: label("Download to this PC"), disabled: !env.online, onClick: () => downloadsApi.download(tracks.filter((t) => !t.local_path).map((t) => t.id)) });
   if (anyLocal) {
-    const paths = tracks.map((t) => t.local_path).filter((p): p is string => !!p);
-    items.push({ label: paths.length > 1 ? `Show in File Explorer (${paths.length})` : "Show in File Explorer", onClick: () => revealItemInDir(paths).catch(() => {}) });
+    // One file only: Explorer opens a window per folder, so a big selection would open dozens.
+    const shown = opts.clicked?.local_path ? opts.clicked : tracks.find((t) => t.local_path)!;
+    items.push({
+      label: "Show in File Explorer",
+      onClick: () =>
+        revealItemInDir(shown.local_path!).catch(() => env.setNotice(`Couldn't open "${shown.title}" in File Explorer; the file may have been moved or deleted.`)),
+    });
     items.push({ label: label("Remove from this PC"), onClick: () => downloadsApi.removeLocal(tracks.filter((t) => t.local_path).map((t) => t.id)) });
   }
   if (one) {
@@ -1822,7 +1829,7 @@ function TrackGrid({ tracks, online, onPlay, env, openMenu, addToPlaylist, remov
             className={`tile ${isCurrent ? "current" : ""} ${playable ? "" : "unplayable"} ${sel.isSelected(i) ? "selected" : ""}`}
             onClick={(e) => sel.click(e, i)}
             onDoubleClick={() => playable && (isCurrent ? player.toggle() : onPlay(i, tracks))}
-            onContextMenu={(e) => openMenu(e, trackMenu(sel.forMenu(i), env, { playFirst: () => onPlay(i, tracks), addToPlaylist, removeFromPlaylist }))}
+            onContextMenu={(e) => openMenu(e, trackMenu(sel.forMenu(i), env, { playFirst: () => onPlay(i, tracks), addToPlaylist, removeFromPlaylist, clicked: tracks[i] }))}
             draggable
             onDragStart={(e) => startDrag(e, sel.rowsFor(i).map((x) => tracks[x]), env.currentPlaylist?.name)}
             title="Double-click to play · right-click for more"
@@ -2050,7 +2057,7 @@ function TrackTable({
               onDoubleClick={() => playable && onPlay(i)}
               onContextMenu={(e) => {
                 const picked = sel.rowsFor(i);
-                openMenu(e, trackMenu(sel.forMenu(i), env, { playFirst: () => onPlay(i), addToPlaylist, removeFromPlaylist: removeRows(picked) }));
+                openMenu(e, trackMenu(sel.forMenu(i), env, { playFirst: () => onPlay(i), addToPlaylist, removeFromPlaylist: removeRows(picked), clicked: tracks[i] }));
               }}
               draggable
               onDragStart={(e) => {

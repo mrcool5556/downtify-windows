@@ -320,8 +320,9 @@ pub fn ids_for_files(conn: &Connection, files: &[String]) -> Result<Vec<String>,
 
 /// The library song stored in `path`, as the server names a file it just
 /// downloaded: the library's own relative path, or a full path on the server
-/// that ends with it. Failing both, the same file name in any folder (newest
-/// first). Whole names only, so "Hex.mp3" never matches "Bloody Hex.mp3".
+/// that ends with it. Failing both, the same file name in another folder, but
+/// only when exactly one song has that name (two artists' "Intro.mp3" is no
+/// answer). Whole names only, so "Hex.mp3" never matches "Bloody Hex.mp3".
 pub fn track_for_file(conn: &Connection, path: &str) -> Result<Option<Track>, String> {
     let path = path.replace('\\', "/");
     let base = path.rsplit('/').next().unwrap_or("").to_string();
@@ -329,18 +330,26 @@ pub fn track_for_file(conn: &Connection, path: &str) -> Result<Option<Track>, St
         return Ok(None);
     }
     let f = "json_extract(t.json, '$.file')";
-    let sql = format!(
-        "{TRACK_SELECT} WHERE t.orphaned = 0 AND (
-            {f} = ?1
-            OR substr(?1, -length({f}) - 1) = '/' || {f}
-            OR {f} = ?2
-            OR substr({f}, -length(?2) - 1) = '/' || ?2)
-         ORDER BY ({f} = ?1) DESC, (substr(?1, -length({f}) - 1) = '/' || {f}) DESC, t.added DESC
+    let by_path = format!(
+        "{TRACK_SELECT} WHERE t.orphaned = 0 AND {f} <> '' AND ({f} = ?1 OR substr(?1, -length({f}) - 1) = '/' || {f})
+         ORDER BY ({f} = ?1) DESC, t.added DESC
          LIMIT 1"
     );
-    conn.query_row(&sql, params![path, base], row_to_track)
+    if let Some(t) = conn
+        .query_row(&by_path, params![path], row_to_track)
         .optional()
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(Some(t));
+    }
+    let by_name = format!("{TRACK_SELECT} WHERE t.orphaned = 0 AND ({f} = ?1 OR substr({f}, -length(?1) - 1) = '/' || ?1) LIMIT 2");
+    let mut stmt = conn.prepare(&by_name).map_err(|e| e.to_string())?;
+    let found = stmt
+        .query_map(params![base], row_to_track)
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(if found.len() == 1 { found.into_iter().next() } else { None })
 }
 
 pub fn set_playlist_tracks(conn: &Connection, name: &str, ids: &[String]) -> Result<(), String> {

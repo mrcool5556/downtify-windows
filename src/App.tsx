@@ -161,17 +161,23 @@ export default function App() {
     try {
       file = await invoke("request_download", { url });
     } catch (e) {
-      // The server answers only once the download is done; a slow one runs
-      // past the request's time limit but still finishes (see send_json_long).
-      if (String(e) === "Still working on the server") {
-        setNotice("");
-        setAdded({ kind: "waiting" });
-        return;
-      }
-      if (String(e) === "Server unreachable") setNotice("Couldn't reach the server – the link wasn't sent.");
-      else setNotice(`Server refused the link: ${e}`);
+      setNotice(`Server refused the link: ${e}`);
       // Give the link back so it can be fixed or sent again (unless something
       // else was typed meanwhile).
+      setQuery((q) => q || url);
+      return;
+    }
+    // Not refusals, so the command says them as a status (see request_download).
+    const clientStatus = file && typeof file === "object" ? (file as { client_status?: unknown }).client_status : undefined;
+    if (clientStatus === "still_working") {
+      // The server answers only once the download is done; a slow one runs
+      // past the request's time limit but still finishes.
+      setNotice("");
+      setAdded({ kind: "waiting" });
+      return;
+    }
+    if (clientStatus === "unreachable") {
+      setNotice("Couldn't reach the server – the link wasn't sent.");
       setQuery((q) => q || url);
       return;
     }

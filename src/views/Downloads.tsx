@@ -22,7 +22,15 @@ export function Downloads({ renderTable }: { renderTable: (tracks: Track[], rowM
   useEffect(() => {
     load();
   }, []);
-  useEffect(() => localBus.on(() => load()), []);
+  // A download landing (or a sync since) may have brought in songs we couldn't find before: look again.
+  useEffect(
+    () =>
+      localBus.on(() => {
+        load();
+        setUnknown((u) => (u.size ? new Set() : u));
+      }),
+    [],
+  );
 
   const active = all.filter((p) => p.status === "downloading");
   const queued = all.filter((p) => p.status === "queued");

@@ -261,7 +261,6 @@ pub fn list_tracks(state: State<AppState>, filter: TrackFilter) -> Result<Vec<db
     )
 }
 
-/// The library song for a file the server named (see db::track_for_file).
 /// Library songs by id, in the order asked; ids not in the library are skipped.
 #[tauri::command]
 pub fn tracks_by_ids(state: State<AppState>, ids: Vec<String>) -> Result<Vec<db::Track>, String> {
@@ -275,6 +274,7 @@ pub fn tracks_by_ids(state: State<AppState>, ids: Vec<String>) -> Result<Vec<db:
     Ok(out)
 }
 
+/// The library song for a file the server named (see db::track_for_file).
 #[tauri::command]
 pub fn track_for_file(state: State<AppState>, file: String) -> Result<Option<db::Track>, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
@@ -1169,7 +1169,7 @@ pub async fn request_download(state: State<'_, AppState>, url: String) -> Result
             _ => format!("%{:02X}", b),
         })
         .collect();
-    client
+    let res = client
         // A song already in the library comes straight back as
         // {"status": "already_in_library", "filename": …} instead of being
         // downloaded again (server 3.15+; older ones ignore the hint).
@@ -1178,8 +1178,16 @@ pub async fn request_download(state: State<'_, AppState>, url: String) -> Result
             &format!("/api/download/url?url={encoded}"),
             &serde_json::json!({ "skip_if_in_library": true }),
         )
-        .await
-        .map_err(String::from)
+        .await;
+    // Two outcomes that aren't refusals come back as a status the app checks,
+    // not as error text it would have to match: the link wasn't sent, or the
+    // server is still downloading it (the request ran out of time).
+    match res {
+        Ok(v) => Ok(v),
+        Err(server::ApiError::Offline) => Ok(serde_json::json!({ "client_status": "unreachable" })),
+        Err(server::ApiError::Other(s)) if s == server::TIMED_OUT => Ok(serde_json::json!({ "client_status": "still_working" })),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[derive(Serialize)]
