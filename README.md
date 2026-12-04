@@ -47,6 +47,8 @@ Plays are reported to the server the way the web player does (queued while offli
 
 Download the latest installer from the [Releases page](https://github.com/mrcool5556/downtify-windows/releases) and run it. It is unsigned, so Windows SmartScreen warns on first run. After that, updates arrive inside the app: a dot on Settings, release notes under About, and a one-click Update that checks the download against GitHub's checksum before installing. Windows 11 ships WebView2; on Windows 10 the installer fetches it if needed.
 
+**On 0.6.0 or older?** The Update button in those versions closes Downtify without installing anything. Download the installer from the Releases page and run it once; from 0.6.1 on, updates work from inside the app.
+
 On first launch, type your server address, press Check, then open **Settings → Apps → Pair a phone** on the server's web page and enter the code.
 
 ## Build from source
