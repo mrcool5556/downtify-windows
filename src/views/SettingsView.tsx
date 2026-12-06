@@ -282,11 +282,33 @@ function Server({
 }
 
 function Music({ settings, onSettings, setError }: Sub) {
+  const [scan, setScan] = useState("");
+  const [scanning, setScanning] = useState(false);
+  async function findExisting() {
+    setScanning(true);
+    setScan("Looking through the music folder…");
+    try {
+      const r = await api.scanMusicFolder();
+      setScan(
+        r.found
+          ? `Found ${r.found.toLocaleString()} ${r.found === 1 ? "song" : "songs"} already in this folder (looked at ${r.files.toLocaleString()} files).`
+          : `No new songs found (looked at ${r.files.toLocaleString()} files).`,
+      );
+    } catch (e) {
+      setScan("");
+      setError(String(e));
+    } finally {
+      setScanning(false);
+    }
+  }
   async function chooseFolder() {
     setError("");
     try {
       const picked = await open({ directory: true, multiple: false, defaultPath: settings.music_dir, title: "Choose where to keep your music" });
-      if (typeof picked === "string") onSettings(await api.setMusicDir(picked));
+      if (typeof picked === "string") {
+        onSettings(await api.setMusicDir(picked));
+        await findExisting();
+      }
     } catch (e) {
       setError(String(e));
     }
@@ -302,10 +324,16 @@ function Music({ settings, onSettings, setError }: Sub) {
           Open in Explorer
         </button>
         {settings.music_dir !== settings.default_music_dir && (
-          <button className="ghost" onClick={() => api.setMusicDir(settings.default_music_dir).then(onSettings).catch((e) => setError(String(e)))}>
+          <button className="ghost" onClick={() => api.setMusicDir(settings.default_music_dir).then((v) => { onSettings(v); return findExisting(); }).catch((e) => setError(String(e)))}>
             Use default
           </button>
         )}
+      </div>
+      <div className="row">
+        <button className="ghost" disabled={scanning} onClick={findExisting} title="Songs from your library that are already in this folder, under any name or layout, show as on this PC. Your files are not moved or changed.">
+          {scanning ? "Looking…" : "Find songs already here"}
+        </button>
+        {scan && <span className="hint">{scan}</span>}
       </div>
     </section>
   );

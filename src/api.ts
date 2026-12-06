@@ -145,7 +145,15 @@ export const api = {
   listArtists: () => invoke<Artist[]>("list_artists"),
   listPlaylists: () => invoke<PlaylistSummary[]>("list_playlists"),
   setMusicDir: (path: string) => invoke<Settings>("set_music_dir", { path }),
+  /** Mark library songs already in the music folder as on this PC. */
+  scanMusicFolder: () => invoke<ScanResult>("scan_music_folder"),
 };
+
+export interface ScanResult {
+  found: number;
+  files: number;
+  missing: number;
+}
 
 export function fmtDuration(s: number): string {
   if (!s || s < 0) return "–";

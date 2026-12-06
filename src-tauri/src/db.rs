@@ -83,6 +83,8 @@ pub fn open(path: &Path) -> Result<Connection, String> {
     .map_err(|e| e.to_string())?;
     // Older databases: add columns introduced later.
     let _ = conn.execute("ALTER TABLE tracks ADD COLUMN orphaned INTEGER NOT NULL DEFAULT 0", []);
+    // 1 = the user's own file, found by the folder scan: never deleted by us.
+    let _ = conn.execute("ALTER TABLE local_files ADD COLUMN found INTEGER NOT NULL DEFAULT 0", []);
     for col in [
         "owner TEXT NOT NULL DEFAULT ''",
         "visibility TEXT NOT NULL DEFAULT 'private'",
@@ -272,12 +274,55 @@ pub fn set_local_file(conn: &Connection, track_id: &str, path: &str, size: i64) 
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     conn.execute(
-        "INSERT INTO local_files(track_id, path, size, downloaded_at) VALUES(?1, ?2, ?3, ?4)
-         ON CONFLICT(track_id) DO UPDATE SET path = excluded.path, size = excluded.size, downloaded_at = excluded.downloaded_at",
+        "INSERT INTO local_files(track_id, path, size, downloaded_at, found) VALUES(?1, ?2, ?3, ?4, 0)
+         ON CONFLICT(track_id) DO UPDATE SET path = excluded.path, size = excluded.size,
+             downloaded_at = excluded.downloaded_at, found = 0",
         params![track_id, path, size, now],
     )
     .map(|_| ())
     .map_err(|e| e.to_string())
+}
+
+/// Mark a song as on this PC in a file the user already had (folder scan).
+pub fn set_found_file(conn: &Connection, track_id: &str, path: &str, size: i64) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO local_files(track_id, path, size, downloaded_at, found) VALUES(?1, ?2, ?3, 0, 1)
+         ON CONFLICT(track_id) DO NOTHING",
+        params![track_id, path, size],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// True when the local copy came from the folder scan, not a download.
+pub fn is_found_file(conn: &Connection, track_id: &str) -> bool {
+    conn.query_row("SELECT found FROM local_files WHERE track_id = ?1", [track_id], |r| r.get::<_, i64>(0))
+        .map(|f| f == 1)
+        .unwrap_or(false)
+}
+
+/// Library songs with no local copy: (id, title, artist, duration, server file).
+/// (id, title, artist, duration, server file)
+pub type MissingTrack = (String, String, String, f64, String);
+
+pub fn tracks_not_local(conn: &Connection) -> Result<Vec<MissingTrack>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, artist, duration, json FROM tracks t
+             WHERE orphaned = 0 AND NOT EXISTS (SELECT 1 FROM local_files l WHERE l.track_id = t.id)",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            let json: String = r.get(4)?;
+            let file = serde_json::from_str::<serde_json::Value>(&json)
+                .ok()
+                .and_then(|v| v.get("file").and_then(|f| f.as_str()).map(str::to_string))
+                .unwrap_or_default();
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, file))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
 pub fn clear_local_file(conn: &Connection, track_id: &str) -> Result<(), String> {

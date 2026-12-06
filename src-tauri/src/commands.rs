@@ -313,6 +313,14 @@ pub fn set_music_dir(state: State<AppState>, path: String) -> Result<SettingsVie
     Ok(view(&s))
 }
 
+/// Mark library songs already in the music folder as on this PC.
+#[tauri::command]
+pub async fn scan_music_folder(app: tauri::AppHandle) -> Result<crate::scan::ScanResult, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::scan::scan(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 // ── Player support ──────────────────────────────────────────────────────
 
 #[tauri::command]

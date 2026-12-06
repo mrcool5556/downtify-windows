@@ -344,6 +344,13 @@ pub fn remove_local(app: &AppHandle, ids: &[String]) -> Result<usize, String> {
     let mut removed = 0;
     for id in ids {
         if let Some(path) = db::local_path(&conn, id) {
+            if db::is_found_file(&conn, id) {
+                // The user's own file (folder scan): forget it, never delete it.
+                db::clear_local_file(&conn, id)?;
+                removed += 1;
+                let _ = app.emit("download-done", serde_json::json!({ "track_id": id, "local_path": Value::Null }));
+                continue;
+            }
             let p = PathBuf::from(&path);
             match std::fs::remove_file(&p) {
                 Ok(()) | Err(_) => {}
