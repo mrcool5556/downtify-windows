@@ -627,6 +627,7 @@ img.tile-art {
 /* Queue panel */
 .queue {
   width: 320px;
+  position: relative;
   flex-shrink: 0;
   border-left: 1px solid var(--border);
   background: var(--bg-2);
@@ -1874,6 +1875,24 @@ table.tracks thead th {
 }
 .col-resizer:hover {
   box-shadow: inset -2px 0 0 var(--accent);
+}
+/* Left edge of the queue / like-this panel. */
+.queue-resizer {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.queue-resizer:hover,
+body.resizing-x .queue-resizer {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+body.resizing-x {
+  cursor: col-resize;
+  user-select: none;
 }
 .head-spacer {
   margin-left: auto;

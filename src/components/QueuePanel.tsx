@@ -6,7 +6,24 @@ import { MenuItem, useContextMenu } from "../components/ContextMenu";
 import { trackMenu } from "../views/Library";
 import { api } from "../api";
 import { OnlineList } from "./OnlineList";
-import { OnlineSong, libraryIndex, similarTo, toTrack } from "../discover";
+import { OnlineSong, libraryIndex, similarTo, songArtist, songKey, toTrack } from "../discover";
+
+/** Side panel width: dragged at its left edge, kept between sessions. */
+const QUEUE_W = 320;
+const WIDTH_KEY = "downtify.queueWidth";
+const clampWidth = (w: number) => Math.round(Math.max(260, Math.min(w, Math.max(320, window.innerWidth * 0.6))));
+function loadWidth(): number {
+  const n = Number(localStorage.getItem(WIDTH_KEY));
+  return n > 0 ? clampWidth(n) : QUEUE_W;
+}
+function saveWidth(w: number): number {
+  try {
+    localStorage.setItem(WIDTH_KEY, String(w));
+  } catch {
+    /* fine */
+  }
+  return w;
+}
 
 export function QueuePanel({ online }: { online: boolean }) {
   const { queue, order, cursor, current, player } = usePlayer();
@@ -17,6 +34,34 @@ export function QueuePanel({ online }: { online: boolean }) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const { panelTab: tab, radio } = usePlayer();
+  const asideRef = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(loadWidth);
+  // Pointer capture keeps the drag ours even when the mouse leaves the
+  // window, so letting go anywhere ends it.
+  function startResize(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startW = asideRef.current?.getBoundingClientRect().width ?? width;
+    let w = startW;
+    document.body.classList.add("resizing-x");
+    const onMove = (ev: PointerEvent) => {
+      w = clampWidth(startW + (startX - ev.clientX));
+      setWidth(w);
+    };
+    const onEnd = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onEnd);
+      handle.removeEventListener("lostpointercapture", onEnd);
+      document.body.classList.remove("resizing-x");
+      saveWidth(w);
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onEnd);
+    handle.addEventListener("lostpointercapture", onEnd);
+  }
   const setTab = (t: "queue" | "recent" | "like") => player.setPanelTab(t);
   const [recent, setRecent] = useState<Track[]>([]);
   useEffect(() => {
@@ -72,7 +117,13 @@ export function QueuePanel({ online }: { online: boolean }) {
   }
 
   return (
-    <aside className="queue">
+    <aside className="queue" ref={asideRef} style={{ width }}>
+      <div
+        className="queue-resizer"
+        title="Drag to resize, double-click to reset"
+        onPointerDown={startResize}
+        onDoubleClick={() => setWidth(saveWidth(QUEUE_W))}
+      />
       {ctx.menu}
       <div className="queue-head">
         <div className="seg seg-small tabs2">
@@ -247,32 +298,61 @@ const QueueRow = forwardRef<HTMLLIElement, RowProps>(function QueueRow(
 });
 
 
-/** "Like this": songs similar to the playing one, with Start radio. */
+/** The last "Like this" answer, kept so switching tabs doesn't fetch it again. */
+let likeCache: { seed: string; title: string; songs: OnlineSong[] } | null = null;
+
+const inList = (songs: OnlineSong[], t: Track) => {
+  const k = songKey(t.title, t.artist);
+  return songs.some((s) => songKey(s.name, songArtist(s)) === k);
+};
+
+/**
+ * "Like this": songs similar to the playing one, with Start radio. The list
+ * stays put while you play songs from it; "Songs like …" loads a new one.
+ */
 function LikeThis({ online, radio, openMenu }: { online: boolean; radio: boolean; openMenu: (e: React.MouseEvent, items: MenuItem[]) => void }) {
   const { current, player } = usePlayer();
-  const [songs, setSongs] = useState<OnlineSong[] | null>(null);
+  const seed = current ? songKey(current.title, current.artist) : "";
+  const keep = () => !!likeCache && !!current && (likeCache.seed === seed || inList(likeCache.songs, current));
+  const [shown, setShown] = useState(() => (keep() ? likeCache : null));
   const [error, setError] = useState("");
-  const seed = current ? `${current.artist}|${current.title}` : "";
+  const [nonce, setNonce] = useState(0);
+  const force = useRef(false);
 
   useEffect(() => {
     if (!current || !online) return;
+    const forced = force.current;
+    force.current = false;
+    if (!forced && keep()) {
+      setShown(likeCache);
+      setError("");
+      return;
+    }
     let cancelled = false;
-    setSongs(null);
+    const t = current;
+    setShown(null);
     setError("");
-    similarTo(current.artist, current.title, 30)
-      .then((s) => !cancelled && setSongs(s))
+    similarTo(t.artist, t.title, 30)
+      .then((s) => {
+        likeCache = { seed: songKey(t.title, t.artist), title: t.title, songs: s };
+        if (!cancelled) setShown(likeCache);
+      })
       .catch((e) => !cancelled && setError(String(e)));
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seed, online]);
+  }, [seed, online, nonce]);
+
+  const songs = shown?.songs ?? null;
+  const other = !!shown && shown.seed !== seed;
 
   async function startRadio() {
     if (!current || !songs) return;
     const idx = await libraryIndex();
     const tracks = [current, ...songs.map((s) => toTrack(s, idx)).filter((t) => t.id !== current.id)];
     player.startRadio(tracks, async (t) => (await similarTo(t.artist, t.title, 20)).map((s) => toTrack(s, idx)));
+    player.setPanelTab("queue");
   }
 
   if (!online) return <div className="empty">Songs like this need the server.</div>;
@@ -281,8 +361,16 @@ function LikeThis({ online, radio, openMenu }: { online: boolean; radio: boolean
     <div className="likethis">
       <div className="likethis-head">
         <span className="hint">
-          Like <b>{current.title}</b>
+          Like <b>{shown?.title ?? current.title}</b>
         </span>
+        {other && (
+          <button className="small" onClick={() => {
+              force.current = true;
+              setNonce((n) => n + 1);
+            }} title="Replace this list with songs like the one playing">
+            Like {current.title}
+          </button>
+        )}
         {radio ? (
           <button className="small" onClick={() => player.stopRadio()} title="Stop adding songs automatically">
             Radio on · stop

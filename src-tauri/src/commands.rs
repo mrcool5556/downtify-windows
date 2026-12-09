@@ -313,6 +313,22 @@ pub fn set_music_dir(state: State<AppState>, path: String) -> Result<SettingsVie
     Ok(view(&s))
 }
 
+/// Open the music folder in File Explorer. Only this folder: the page
+/// never gets a general "open any path" permission.
+#[tauri::command]
+pub fn open_music_folder(app: tauri::AppHandle, state: State<AppState>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = state.settings.lock().map_err(|e| e.to_string())?.music_dir.clone();
+    if !std::path::Path::new(&dir).is_dir() {
+        return Err(format!("Can't open the music folder {dir}"));
+    }
+    // Opened by Windows itself (no command line to parse), so any folder
+    // name works, commas included.
+    app.opener()
+        .open_path(dir, None::<&str>)
+        .map_err(|e| format!("Couldn't open File Explorer: {e}"))
+}
+
 /// Mark library songs already in the music folder as on this PC.
 #[tauri::command]
 pub async fn scan_music_folder(app: tauri::AppHandle) -> Result<crate::scan::ScanResult, String> {
@@ -1383,6 +1399,7 @@ const DISCOVER_PREFIXES: &[&str] = &[
     "/api/url?",
     "/api/download/url",
     "/api/download/batch",
+    "/api/stream/prefetch",
 ];
 
 /// GET / POST / DELETE one of the discovery endpoints; returns its JSON.

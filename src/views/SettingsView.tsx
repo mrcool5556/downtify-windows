@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { invoke } from "@tauri-apps/api/core";
 import { Settings, Summary, WebStatus, api, fmtWhen, playerApi, playlistsApi } from "../api";
 import { setLayout, useLayout } from "../layout";
@@ -320,7 +320,7 @@ function Music({ settings, onSettings, setError }: Sub) {
       <code className="path">{settings.music_dir}</code>
       <div className="row">
         <button onClick={chooseFolder}>Change folder…</button>
-        <button className="ghost" onClick={() => openPath(settings.music_dir).catch((e) => setError(String(e)))}>
+        <button className="ghost" onClick={() => api.openMusicFolder().catch((e) => setError(String(e)))}>
           Open in Explorer
         </button>
         {settings.music_dir !== settings.default_music_dir && (

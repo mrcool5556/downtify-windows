@@ -4,7 +4,7 @@
 
 import { listen } from "@tauri-apps/api/event";
 import { Track, api, homeApi, localTrackUrl, playerApi } from "../api";
-import { onlineSource } from "../discover";
+import { onlineSource, prefetchStream, songKey } from "../discover";
 import { invoke } from "@tauri-apps/api/core";
 
 export type Repeat = "off" | "all" | "one";
@@ -59,6 +59,9 @@ const NOW_PLAYING_EVERY_MS = 30_000;
 function newId(): string {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
 }
+
+/** Radio keeps at least this many songs queued after the playing one. */
+const RADIO_AHEAD = 10;
 
 function shuffledOrder(n: number, first: number): number[] {
   const rest: number[] = [];
@@ -132,6 +135,7 @@ class PlayerStore {
     });
     a.addEventListener("play", () => {
       this.set({ playing: true, error: "" });
+      this.prefetchNext();
       this.pushNowPlaying("playing");
       this.startNowPlayingTimer();
     });
@@ -287,9 +291,27 @@ class PlayerStore {
     return s.url;
   }
 
+  /** Video ids already sent for prefetch this session. */
+  private prefetched = new Set<string>();
+
+  /** If the next song is one the server streams from YouTube, have the
+   *  server fetch it now so it starts without a wait. */
+  private prefetchNext() {
+    const { order, cursor, queue } = this.snap;
+    const next = cursor + 1 < order.length ? queue[order[cursor + 1]] : undefined;
+    const vid = next?.online?.video_id;
+    if (!vid || this.prefetched.has(vid)) return;
+    this.prefetched.add(vid);
+    prefetchStream(vid).catch(() => this.prefetched.delete(vid));
+  }
+
   private async loadCurrent(autoplay: boolean) {
     const track = this.snap.current;
     if (!track) return;
+    // Once a song plays, the server may later drop it from its cache:
+    // allow asking for it again next time it comes up.
+    if (track.online?.video_id) this.prefetched.delete(track.online.video_id);
+
     const token = ++this.loadToken;
     this.set({ loading: true, error: "", position: this.pendingSeek ?? 0, duration: track.duration || 0 });
     this.playId = newId();
@@ -339,11 +361,28 @@ class PlayerStore {
   private radioMore: ((t: Track) => Promise<Track[]>) | null = null;
   private radioBusy = false;
 
-  /** Play a list as a radio: when it nears its end, more like the playing song are added. */
+  /**
+   * Make `tracks` (the playing song first) the queue and keep it going:
+   * whenever fewer than RADIO_AHEAD songs are left, more like the queue's
+   * songs are added. The playing song carries on; it isn't restarted.
+   */
   startRadio(tracks: Track[], more: (t: Track) => Promise<Track[]>) {
-    this.playList(tracks, 0, { section: "home", scope: {}, search: "radio", localOnly: false });
+    if (tracks.length === 0) return;
+    const { current } = this.snap;
+    const context: PlayContext = { section: "home", scope: {}, search: "radio", localOnly: false };
+    if (current && tracks[0].id === current.id) {
+      const queue = [current, ...tracks.slice(1)];
+      const order = this.snap.shuffle ? shuffledOrder(queue.length, 0) : queue.map((_, i) => i);
+      this.set({ queue, order, cursor: 0, current, context, radio: true });
+      this.scheduleSave();
+    } else {
+      this.playList(tracks, 0, context);
+      this.set({ radio: true });
+    }
     this.radioMore = more;
-    this.set({ radio: true });
+    this.radioSeeds = [];
+    this.radioEmpty = 0;
+    this.topUpRadio();
   }
 
   stopRadio() {
@@ -351,24 +390,39 @@ class PlayerStore {
     this.set({ radio: false });
   }
 
+  /** Songs already used to find more, so each top-up asks about a new one. */
+  private radioSeeds: string[] = [];
+  private radioEmpty = 0;
+
   private topUpRadio() {
-    const { radio, cursor, order, queue, current } = this.snap;
-    if (!radio || !this.radioMore || this.radioBusy || !current || cursor < order.length - 3) return;
+    const { radio, cursor, order, current } = this.snap;
+    if (!radio || !this.radioMore || this.radioBusy || !current) return;
+    if (order.length - 1 - cursor >= RADIO_AHEAD) return;
+    // Ask about the newest queued song not asked about yet, so the radio
+    // drifts along instead of repeating the same handful.
+    const q = this.snap.queue;
+    const seed = [...order].reverse().map((i) => q[i]).find((t) => t && !this.radioSeeds.includes(t.id)) ?? current;
+    this.radioSeeds.push(seed.id);
     this.radioBusy = true;
-    this.radioMore(current)
+    this.radioMore(seed)
       .then((more) => {
         const have = new Set(this.snap.queue.map((t) => t.id));
-        const fresh = more.filter((t) => !have.has(t.id));
+        const fresh = more.filter((t) => !have.has(t.id)).slice(0, RADIO_AHEAD);
         if (fresh.length) {
           const base = this.snap.queue.length;
           this.set({ queue: [...this.snap.queue, ...fresh], order: [...this.snap.order, ...fresh.map((_, i) => base + i)] });
           this.scheduleSave();
+          if (this.snap.playing) this.prefetchNext();
         }
-        void queue;
+        return fresh.length;
       })
-      .catch(() => {})
-      .finally(() => {
+      .catch(() => -1)
+      .then((added) => {
         this.radioBusy = false;
+        // Nothing new from that song: try the next one, three times at most
+        // in a row; the next song change tries again anyway.
+        this.radioEmpty = added === 0 ? this.radioEmpty + 1 : 0;
+        if (added === 0 && this.radioEmpty < 3) this.topUpRadio();
       });
   }
 
@@ -592,6 +646,19 @@ class PlayerStore {
     const queue = this.snap.queue.map((t) => (t.id === trackId ? { ...t, liked } : t));
     const current = this.snap.current && this.snap.current.id === trackId ? { ...this.snap.current, liked } : this.snap.current;
     this.set({ queue, current });
+  }
+
+  /**
+   * An online song just arrived in the library: swap the streaming copy
+   * (playing or queued) for the library one. Playback carries on.
+   */
+  replaceOnline(key: string, local: Track) {
+    const swap = (t: Track) => (t.online && songKey(t.title, t.artist) === key ? local : t);
+    const queue = this.snap.queue.map(swap);
+    const current = this.snap.current ? swap(this.snap.current) : this.snap.current;
+    if (current === this.snap.current && queue.every((t, i) => t === this.snap.queue[i])) return;
+    this.set({ queue, current });
+    this.scheduleSave();
   }
 
   /** Called after a download finished, so the next play uses the file. */

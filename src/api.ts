@@ -147,6 +147,7 @@ export const api = {
   setMusicDir: (path: string) => invoke<Settings>("set_music_dir", { path }),
   /** Mark library songs already in the music folder as on this PC. */
   scanMusicFolder: () => invoke<ScanResult>("scan_music_folder"),
+  openMusicFolder: () => invoke<void>("open_music_folder"),
 };
 
 export interface ScanResult {

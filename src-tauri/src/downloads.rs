@@ -345,8 +345,10 @@ pub fn remove_local(app: &AppHandle, ids: &[String]) -> Result<usize, String> {
     for id in ids {
         if let Some(path) = db::local_path(&conn, id) {
             if db::is_found_file(&conn, id) {
-                // The user's own file (folder scan): forget it, never delete it.
+                // The user's own file (folder scan): forget it, never delete
+                // it, and don't let the next scan match it again.
                 db::clear_local_file(&conn, id)?;
+                db::skip_in_scan(&conn, id)?;
                 removed += 1;
                 let _ = app.emit("download-done", serde_json::json!({ "track_id": id, "local_path": Value::Null }));
                 continue;

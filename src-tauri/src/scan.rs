@@ -35,9 +35,15 @@ pub fn scan(app: &AppHandle) -> Result<ScanResult, String> {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Err("Already looking through the music folder".into());
     }
-    let out = run(app);
-    RUNNING.store(false, Ordering::SeqCst);
-    out
+    // Cleared however the scan ends, a panic included.
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            RUNNING.store(false, Ordering::SeqCst);
+        }
+    }
+    let _done = Done;
+    run(app)
 }
 
 fn run(app: &AppHandle) -> Result<ScanResult, String> {

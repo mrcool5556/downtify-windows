@@ -12,7 +12,7 @@ import { player } from "./player/store";
 import { usePlayer } from "./player/usePlayer";
 import { likeBus } from "./likeBus";
 import { localBus } from "./downloads";
-import { hasWaiting, resolvePendingLikes, saveAndLike } from "./saveLike";
+import { adoptLibraryCopies, hasWaiting, newestWaiting, resolvePendingLikes, saveAndLike } from "./saveLike";
 import { invalidateLibraryIndex } from "./discover";
 import { nav, useNav } from "./nav";
 import { ThemeToggle, setMiniActive, useLayout } from "./layout";
@@ -62,27 +62,41 @@ export default function App() {
     }
   }, []);
 
+  // One sync at a time: a call while one runs waits for that one.
+  // `quiet` (background checks) keeps any message on screen and only
+  // reloads the lists when the sync changed something.
+  const syncRun = useRef<Promise<void> | null>(null);
   const sync = useCallback(
-    async (refresh = false) => {
-      setSyncing(true);
-      setNotice("");
-      try {
-        const r = await api.syncLibrary(refresh);
-        setSummary(r.summary);
-        setLibraryVersion((v) => v + 1);
-        invalidateLibraryIndex();
-        resolvePendingLikes()
-          .then((n) => n && setNotice(`Saved and liked ${n} song${n === 1 ? "" : "s"}`))
-          .catch(() => {});
-        if (r.full) setNotice(`Full sync: ${r.summary.tracks} tracks, ${r.playlists} playlists`);
-        else if (r.upserted + r.deleted > 0) setNotice(`Synced: ${r.upserted} updated, ${r.deleted} removed`);
-        setStatus((s) => (s ? { ...s, online: true } : s));
-      } catch (e) {
-        setNotice(`Sync failed: ${e}`);
-        await checkStatus();
-      } finally {
-        setSyncing(false);
-      }
+    (refresh = false, quiet = false): Promise<void> => {
+      // A full resync asked for mid-sync runs after it; anything else shares it.
+      if (syncRun.current) return refresh ? syncRun.current.then(() => sync(true, quiet)) : syncRun.current;
+      const run = (async () => {
+        setSyncing(true);
+        if (!quiet) setNotice("");
+        try {
+          const r = await api.syncLibrary(refresh);
+          setSummary(r.summary);
+          const changed = r.full || r.upserted + r.deleted > 0;
+          if (!quiet || changed) setLibraryVersion((v) => v + 1);
+          invalidateLibraryIndex();
+          resolvePendingLikes()
+            .then((n) => n && setNotice(`Saved and liked ${n} song${n === 1 ? "" : "s"}`))
+            .catch(() => {})
+            .then(() => adoptLibraryCopies())
+            .catch(() => {});
+          if (r.full) setNotice(`Full sync: ${r.summary.tracks} tracks, ${r.playlists} playlists`);
+          else if (r.upserted + r.deleted > 0) setNotice(`Synced: ${r.upserted} updated, ${r.deleted} removed`);
+          setStatus((s) => (s ? { ...s, online: true } : s));
+        } catch (e) {
+          if (!quiet) setNotice(`Sync failed: ${e}`);
+          await checkStatus();
+        } finally {
+          setSyncing(false);
+          syncRun.current = null;
+        }
+      })();
+      syncRun.current = run;
+      return run;
     },
     [checkStatus],
   );
@@ -303,14 +317,24 @@ export default function App() {
     setMiniActive(!!settings?.mini);
   }, [settings?.mini]);
 
-  // A heart on an online song asks for a sync once the server has it; while
-  // saves are still waiting, look again every minute.
+  // A heart on an online song asks for a sync once the server has it. While
+  // saves are still waiting, look again every 10 s for the first 3 minutes
+  // (the server is usually done by then), then every minute.
+  const lastWaitSync = useRef(0);
   useEffect(() => {
-    const onReq = () => sync(false);
+    const onReq = () => {
+      lastWaitSync.current = Date.now();
+      sync(false, true);
+    };
     window.addEventListener("downtify-sync-request", onReq);
     const t = setInterval(() => {
-      if (hasWaiting() && status?.online) sync(false);
-    }, 60_000);
+      if (!hasWaiting() || !status?.online || syncRun.current) return;
+      const now = Date.now();
+      const every = now - newestWaiting() < 180_000 ? 10_000 : 60_000;
+      if (now - lastWaitSync.current < every) return;
+      lastWaitSync.current = now;
+      sync(false, true);
+    }, 5_000);
     return () => {
       window.removeEventListener("downtify-sync-request", onReq);
       clearInterval(t);
@@ -464,7 +488,12 @@ export default function App() {
         </div>
       )}
       {!online && status && <div className="banner muted">Server unreachable ({status.detail || "offline"}). Showing your local library; downloaded tracks play as normal.</div>}
-      {notice && <div className="banner info">{notice}</div>}
+      {/* Sync and save messages: the same floating pop-up the lists use, above the player bar. */}
+      {notice && (
+        <div className="toast float" role="status" style={{ bottom: (document.querySelector(".playerbar")?.getBoundingClientRect().height ?? 80) + 12 }}>
+          {notice}
+        </div>
+      )}
 
       <main className="content">
         <Library

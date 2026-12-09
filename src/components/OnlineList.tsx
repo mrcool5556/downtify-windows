@@ -4,11 +4,15 @@ import { usePlayer } from "../player/usePlayer";
 import { OnlineSong, findInLibrary, libraryIndex, requestDownload, songArtist, toTrack, videoIdOf } from "../discover";
 import { MenuItem } from "./ContextMenu";
 import { player as playerSingleton } from "../player/store";
+import { playerApi } from "../api";
+import { likeBus } from "../likeBus";
+import { saveAndLike, usePendingLike } from "../saveLike";
 
 /**
  * Songs from outside the library. Double-click plays (full stream for
- * YouTube rows, a 30 s preview otherwise); the arrow asks the server to
- * add the song. Songs already in the library say so and play your copy.
+ * YouTube rows, a 30 s preview otherwise); the heart likes the song, and
+ * for a song not in the library first asks the server to add it. Songs
+ * already in the library say so and play your copy.
  */
 export function OnlineList({
   songs,
@@ -64,7 +68,6 @@ export function OnlineList({
           const inLib = !t.online;
           const isCurrent = current?.id === t.id;
           const full = inLib || !!videoIdOf(s);
-          const req = requested[i];
           return (
             <tr
               key={`${t.id}-${i}`}
@@ -94,23 +97,7 @@ export function OnlineList({
               </td>
               <td className="c-artist">{songArtist(s)}</td>
               <td className="c-dl">
-                {inLib ? (
-                  <span className="dl-glyph-ok" title="In your library">
-                    ✓
-                  </span>
-                ) : (
-                  <button
-                    className="icon dl"
-                    disabled={!online || req === "busy" || req === "done"}
-                    title={req === "done" ? "Requested; it appears after the next sync" : req && req !== "busy" ? `Failed: ${req}` : "Add to library (download on server)"}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      download(i);
-                    }}
-                  >
-                    {req === "done" ? "✓" : req === "busy" ? "…" : "⤓"}
-                  </button>
-                )}
+                <RowHeart track={t} online={online} />
               </td>
               <td className="c-dur">{fmtDuration(Number(s.duration) || 0)}</td>
             </tr>
@@ -118,6 +105,52 @@ export function OnlineList({
         })}
       </tbody>
     </table>
+  );
+}
+
+/** Like a song; one from outside the library is saved on the server first. */
+function RowHeart({ track, online }: { track: Track; online: boolean }) {
+  const [liked, setLiked] = useState(track.liked);
+  const pending = usePendingLike(track);
+  useEffect(() => setLiked(track.liked), [track.id, track.liked]);
+  useEffect(() => likeBus.on((id, on) => id === track.id && setLiked(on)), [track.id]);
+  const saving = !!track.online && !!pending && pending.state !== "failed" && pending.state !== "liked";
+  const on = track.online ? pending?.state === "liked" : liked;
+  const title = !online
+    ? "Likes need the server"
+    : track.online
+      ? pending?.state === "liked"
+        ? "Saved to your library and liked"
+        : pending?.state === "failed"
+          ? `Couldn't save: ${pending.error}. Click to try again`
+          : saving
+            ? "Saving to your library; it will be liked when it arrives"
+            : "Like: saves it to your library on the server"
+      : liked
+        ? "Unlike"
+        : "Like";
+  return (
+    <button
+      className={`icon heart ${on ? "on" : ""}`}
+      disabled={!online || saving || (!!track.online && on)}
+      title={title}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (track.online) {
+          saveAndLike(track).catch(() => {});
+          return;
+        }
+        playerApi
+          .setLike(track.id, !liked)
+          .then((v) => {
+            setLiked(v);
+            likeBus.emit(track.id, v);
+          })
+          .catch(() => {});
+      }}
+    >
+      {saving ? <span className="heart-saving">♥</span> : on ? "♥" : "♡"}
+    </button>
   );
 }
 

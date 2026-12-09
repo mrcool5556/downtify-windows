@@ -144,6 +144,12 @@ export async function requestDownload(s: OnlineSong): Promise<void> {
   await discoverApi("POST", `/api/download/url?url=${enc(url)}`, s);
 }
 
+/** Ask the server to fetch a not-yet-downloaded song into its stream
+ *  cache in the background, so it starts at once when it comes up. */
+export async function prefetchStream(videoId: string): Promise<void> {
+  await discoverApi("POST", "/api/stream/prefetch", { video_id: videoId });
+}
+
 // ── Fetchers ──
 
 export async function similarTo(artist: string, title: string, limit = 30): Promise<OnlineSong[]> {

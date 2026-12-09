@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import { Track, playerApi } from "./api";
 import { OnlineSong, invalidateLibraryIndex, libraryIndex, requestDownload, songKey } from "./discover";
 import { likeBus } from "./likeBus";
+import { player } from "./player/store";
 
 type State = "saving" | "waiting" | "liked" | "failed";
 interface Pending {
@@ -87,6 +88,7 @@ export async function resolvePendingLikes(): Promise<number> {
     try {
       const liked = await playerApi.setLike(local.id, true);
       likeBus.emit(local.id, liked);
+      player.replaceOnline(p.key, { ...local, liked });
       pending[p.key] = { ...p, state: "liked" };
       n++;
     } catch {
@@ -96,6 +98,24 @@ export async function resolvePendingLikes(): Promise<number> {
   if (n) save();
   return n;
 }
+
+/** After a sync: songs playing or queued as streams that are now in the
+ *  library switch to the library copy. */
+export async function adoptLibraryCopies(): Promise<void> {
+  const snap = player.getSnapshot();
+  const online = [snap.current, ...snap.queue].filter((t): t is Track => !!t && !!t.online);
+  if (!online.length) return;
+  const idx = await libraryIndex();
+  for (const t of online) {
+    const key = songKey(t.title, t.artist);
+    const local = idx.get(key);
+    if (local) player.replaceOnline(key, local);
+  }
+}
+
+/** When the newest still-waiting save was asked for (0 if none). */
+export const newestWaiting = () =>
+  Math.max(0, ...Object.values(pending).filter((p) => p.state === "waiting" || p.state === "saving").map((p) => p.at));
 
 export const hasWaiting = () => Object.values(pending).some((p) => p.state === "waiting" || p.state === "saving");
 

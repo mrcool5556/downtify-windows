@@ -85,6 +85,8 @@ pub fn open(path: &Path) -> Result<Connection, String> {
     let _ = conn.execute("ALTER TABLE tracks ADD COLUMN orphaned INTEGER NOT NULL DEFAULT 0", []);
     // 1 = the user's own file, found by the folder scan: never deleted by us.
     let _ = conn.execute("ALTER TABLE local_files ADD COLUMN found INTEGER NOT NULL DEFAULT 0", []);
+    // Songs the user removed after the folder scan found them: never matched again.
+    let _ = conn.execute("CREATE TABLE IF NOT EXISTS scan_skip (track_id TEXT PRIMARY KEY)", []);
     for col in [
         "owner TEXT NOT NULL DEFAULT ''",
         "visibility TEXT NOT NULL DEFAULT 'private'",
@@ -279,8 +281,16 @@ pub fn set_local_file(conn: &Connection, track_id: &str, path: &str, size: i64) 
              downloaded_at = excluded.downloaded_at, found = 0",
         params![track_id, path, size, now],
     )
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    let _ = conn.execute("DELETE FROM scan_skip WHERE track_id = ?1", [track_id]);
+    Ok(())
+}
+
+/// The user removed a song the folder scan had found: don't match it again.
+pub fn skip_in_scan(conn: &Connection, track_id: &str) -> Result<(), String> {
+    conn.execute("INSERT OR IGNORE INTO scan_skip(track_id) VALUES(?1)", [track_id])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Mark a song as on this PC in a file the user already had (folder scan).
@@ -309,7 +319,8 @@ pub fn tracks_not_local(conn: &Connection) -> Result<Vec<MissingTrack>, String> 
     let mut stmt = conn
         .prepare(
             "SELECT id, title, artist, duration, json FROM tracks t
-             WHERE orphaned = 0 AND NOT EXISTS (SELECT 1 FROM local_files l WHERE l.track_id = t.id)",
+             WHERE orphaned = 0 AND NOT EXISTS (SELECT 1 FROM local_files l WHERE l.track_id = t.id)
+               AND NOT EXISTS (SELECT 1 FROM scan_skip k WHERE k.track_id = t.id)",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
@@ -547,7 +558,7 @@ pub fn recent_albums(conn: &Connection, limit: i64) -> Result<Vec<Album>, String
 pub fn clear_all(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "DELETE FROM tracks; DELETE FROM playlists; DELETE FROM likes;
-         DELETE FROM local_files; DELETE FROM meta; DELETE FROM pending_listens; DELETE FROM history; DELETE FROM keep_synced;",
+         DELETE FROM local_files; DELETE FROM scan_skip; DELETE FROM meta; DELETE FROM pending_listens; DELETE FROM history; DELETE FROM keep_synced;",
     )
     .map_err(|e| e.to_string())
 }
