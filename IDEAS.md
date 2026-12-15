@@ -2,7 +2,7 @@
 
 Passing ideas, parked with enough detail to pick up later. Newest first.
 
-## Smart shuffle: sprinkle in similar songs (2026-12-15)
+## Smart shuffle: sprinkle in similar songs (2026-12-15) — DONE
 
 **Want:** like Spotify's Smart Shuffle: while a playlist plays shuffled, songs similar to the ones in it are mixed in at random. They are marked in the queue and not added to the playlist.
 

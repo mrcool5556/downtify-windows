@@ -5,7 +5,7 @@ import { likeBus } from "../likeBus";
 import { useTaskProgress } from "../taskProgress";
 import { DownloadButton } from "./DownloadButton";
 import { saveAndLike, usePendingLike } from "../saveLike";
-import { MiniIcon, LyricsIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon, VolumeIcon, DiscoverIcon, NextIcon, PauseFillIcon, PlayFillIcon, PrevIcon } from "./Icons";
+import { MiniIcon, LyricsIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon, SmartShuffleIcon, shuffleLabel, VolumeIcon, DiscoverIcon, NextIcon, PauseFillIcon, PlayFillIcon, PrevIcon } from "./Icons";
 import { useContextMenu } from "./ContextMenu";
 import { navBus } from "../navBus";
 import { startDrag, trackMenu } from "../views/Library";
@@ -157,8 +157,8 @@ export function PlayerBar({ online, onReveal, onMini }: { online: boolean; onRev
           <button className={`icon k-util ${p.queueOpen && p.panelTab === "like" ? "on" : ""}`} onClick={() => (p.queueOpen && p.panelTab === "like" ? player.setQueueOpen(false) : player.openPanel("like"))} title="Songs like this one">
             <DiscoverIcon />
           </button>
-          <button className={`icon k-toggle ${p.shuffle ? "on" : ""}`} onClick={() => player.toggleShuffle()} title="Shuffle">
-            <ShuffleIcon />
+          <button className={`icon k-toggle ${p.shuffle ? "on" : ""}`} onClick={() => player.cycleShuffle()} title={shuffleLabel(p.shuffle, p.smart)}>
+            {p.smart ? <SmartShuffleIcon /> : <ShuffleIcon />}
           </button>
           <button className="icon k-skip k-prev" onClick={() => player.previous()} title="Previous (Ctrl+Left)" disabled={!current}>
             <PrevIcon />

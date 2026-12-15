@@ -368,7 +368,7 @@ export default function App() {
         if (t.online) saveAndLike(t).catch(() => {});
         else playerApi.setLike(t.id, !t.liked).then((liked) => likeBus.emit(t.id, liked)).catch(() => {});
       }
-      else if (a === "shuffle") player.toggleShuffle();
+      else if (a === "shuffle") player.setShuffle(player.getSnapshot().shuffle ? "off" : "on");
       else if (a === "repeat-off") player.setRepeat("off");
       else if (a === "repeat-all") player.setRepeat("all");
       else if (a === "repeat-one") player.setRepeat("one");

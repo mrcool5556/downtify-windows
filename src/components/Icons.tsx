@@ -25,6 +25,18 @@ export const ShuffleIcon = () => (
   </svg>
 );
 
+/** Shuffle with a sparkle: similar songs mixed in. */
+export const SmartShuffleIcon = () => (
+  <svg {...base} aria-hidden>
+    <path d="M2 5.5h2c1.2 0 2.2.6 2.9 1.6l2.2 3.3c.7 1 1.7 1.6 2.9 1.6h2" />
+    <path d="M2 12h2c1.2 0 2.2-.6 2.9-1.6l.3-.4" />
+    <path d="M12 10.5 14 12l-2 1.5" />
+    <path d="M11.5 1.5c.3 1.9 1.1 2.7 3 3-1.9.3-2.7 1.1-3 3-.3-1.9-1.1-2.7-3-3 1.9-.3 2.7-1.1 3-3z" fill="currentColor" strokeWidth={0.6} />
+  </svg>
+);
+
+export const shuffleLabel = (shuffle: boolean, smart: boolean) => (smart ? "Smart Shuffle: similar songs mixed in" : shuffle ? "Shuffle: on" : "Shuffle: off");
+
 export const PinIcon = () => (
   <svg {...base} aria-hidden>
     <path d="M9.5 2.5 13.5 6.5 11 7l-2.5 2.5V13L6 10.5 2.5 14M6 10.5l3-3" />

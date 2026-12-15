@@ -76,7 +76,7 @@ export function QueuePanel({ online }: { online: boolean }) {
   const first = Math.max(0, cursor - ROWS_BEFORE - before);
   const last = Math.min(order.length, Math.max(cursor, 0) + 1 + ROWS_AFTER + after);
   // Where the similar songs the player added itself begin.
-  const similarFrom = order.findIndex((i) => queue[i]?.auto);
+  const similarFrom = order.findIndex((i) => queue[i]?.auto === "tail");
   const listRef = useRef<HTMLOListElement>(null);
   const endRef = useRef<HTMLLIElement>(null);
   // Set when earlier songs are added above, to keep the view still.
@@ -332,7 +332,10 @@ const QueueRow = forwardRef<HTMLLIElement, RowProps>(function QueueRow(
       <div className="rowbtn q-row" onDoubleClick={() => player.playQueueIndex(index)} title="Double-click to play · drag to reorder · right-click for more">
         <span className="q-main">
           <span className="q-title">{t.title || t.file}</span>
-          <span className="q-sub">{t.artist}</span>
+          <span className="q-sub">
+            {t.auto === "mix" && <span className="q-mix" title="Similar song, mixed in by Smart Shuffle">✦ </span>}
+            {t.artist}
+          </span>
         </span>
         <span className="q-end">
           <button className={`icon heart ${t.liked ? "on" : ""}`} disabled={!online} onClick={toggleLike} title={t.liked ? "Unlike" : "Like"}>

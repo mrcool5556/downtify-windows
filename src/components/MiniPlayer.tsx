@@ -10,7 +10,7 @@ import { MiniStrip } from "./MiniStrip";
 import { saveAndLike, usePendingLike } from "../saveLike";
 import { useContextMenu } from "./ContextMenu";
 import { groupStyle, useLayout } from "../layout";
-import { OpacityBackgroundIcon, OpacityWindowIcon, PauseOutlineIcon, PinIcon, PlayOutlineIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon, VolumeIcon, NextIcon, PrevIcon } from "./Icons";
+import { OpacityBackgroundIcon, OpacityWindowIcon, PauseOutlineIcon, PinIcon, PlayOutlineIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon, SmartShuffleIcon, shuffleLabel, VolumeIcon, NextIcon, PrevIcon } from "./Icons";
 
 interface Props {
   settings: Settings;
@@ -138,7 +138,7 @@ export function MiniPlayer({ settings, online, onSettings, onRestoreFull }: Prop
     >
       {ctx.menu}
       {strip && current && (
-        <MiniStrip track={current} online={online} shuffle={p.shuffle} repeat={p.repeat} onClose={() => setStrip(false)} onOpenFull={onRestoreFull} />
+        <MiniStrip track={current} online={online} shuffle={p.shuffle} smart={p.smart} repeat={p.repeat} onClose={() => setStrip(false)} onOpenFull={onRestoreFull} />
       )}
 
       <div
@@ -174,8 +174,8 @@ export function MiniPlayer({ settings, online, onSettings, onRestoreFull }: Prop
         <div className="mini-center" data-tauri-drag-region>
           {!compact && controls}
           <div className="mini-modes">
-            <button className={`icon k-toggle ${p.shuffle ? "on" : ""}`} onClick={() => player.toggleShuffle()} title="Shuffle">
-              <ShuffleIcon />
+            <button className={`icon k-toggle ${p.shuffle ? "on" : ""}`} onClick={() => player.cycleShuffle()} title={shuffleLabel(p.shuffle, p.smart)}>
+              {p.smart ? <SmartShuffleIcon /> : <ShuffleIcon />}
             </button>
             <button className={`icon k-toggle ${p.repeat !== "off" ? "on" : ""}`} onClick={() => player.cycleRepeat()} title={`Repeat: ${p.repeat}`}>
               {p.repeat === "one" ? <RepeatOneIcon /> : <RepeatIcon />}
@@ -281,7 +281,10 @@ export function MiniPlayer({ settings, online, onSettings, onRestoreFull }: Prop
             {upcoming.map(({ qi, t }, i) => (
               <button key={`${qi}-${i}`} className="mini-next-item" onClick={() => player.playQueueIndex(qi)} title="Play now">
                 <span className="q-title">{t.title}</span>
-                <span className="q-sub">{t.artist}</span>
+                <span className="q-sub">
+                  {t.auto === "mix" && <span className="q-mix" title="Similar song, mixed in by Smart Shuffle">✦ </span>}
+                  {t.artist}
+                </span>
                 <small>{fmtDuration(t.duration)}</small>
               </button>
             ))}
