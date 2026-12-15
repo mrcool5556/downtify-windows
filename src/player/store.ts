@@ -108,6 +108,12 @@ class PlayerStore {
   private restored = false;
   /** Position to apply once metadata for a restored track arrives. */
   private pendingSeek: number | null = null;
+  /** The audio element holds the current song and hasn't failed. */
+  private ready = false;
+  /** When the loaded streaming link stops working (unix seconds; 0 = never). */
+  private linkExpires = 0;
+  /** A failed song gets one fresh start by itself per press of play. */
+  private retried = false;
 
   private unlistenKeys: Promise<() => void> | null = null;
 
@@ -143,11 +149,27 @@ class PlayerStore {
       this.set({ playing: false });
       if (!a.ended) this.pushNowPlaying("paused");
       this.stopNowPlayingTimer();
+      this.scheduleSave();
     });
     a.addEventListener("waiting", () => this.set({ loading: true }));
     a.addEventListener("canplay", () => this.set({ loading: false }));
     a.addEventListener("ended", () => this.onEnded());
     a.addEventListener("error", () => {
+      // A failure of the previous song while the next one is being looked up.
+      if (!this.ready) return;
+      this.ready = false;
+      if (this.snap.current) this.streamCache.delete(this.snap.current.id);
+      // Streaming links run out and connections drop, so get a new link and
+      // carry on. While paused, stay quiet: play() loads it again.
+      if (!this.snap.playing) {
+        this.set({ loading: false });
+        return;
+      }
+      if (!this.retried) {
+        this.retried = true;
+        this.reload();
+        return;
+      }
       const code = a.error?.code;
       this.set({ loading: false, playing: false, error: code === 4 ? "Can't play this track (unsupported or unreachable)" : "Playback error" });
     });
@@ -269,7 +291,7 @@ class PlayerStore {
         queue: s.queue.slice(0, 5000),
         order: s.order,
         cursor: s.cursor,
-        position: s.position,
+        position: this.resumePosition(),
         volume: s.volume,
         shuffle: s.shuffle,
         repeat: s.repeat,
@@ -305,31 +327,53 @@ class PlayerStore {
     prefetchStream(vid).catch(() => this.prefetched.delete(vid));
   }
 
-  private async loadCurrent(autoplay: boolean) {
+  /** Where the current song should carry on from: 0 if it had finished. */
+  private resumePosition(): number {
+    const { position } = this.progress;
+    const duration = this.progress.duration || this.snap.current?.duration || 0;
+    const finished = this.audio.ended || (duration > 0 && position >= duration - 1);
+    return finished ? 0 : Math.max(0, position);
+  }
+
+  /** Load the current song again and play it from where it was (from the
+   *  start if it had finished). */
+  private reload() {
+    this.pendingSeek = this.resumePosition() || null;
+    this.loadCurrent(true, this.pendingSeek != null && !!this.playId);
+  }
+
+  /** `resume`: carrying on with a play already counted, not a new one. */
+  private async loadCurrent(autoplay: boolean, resume = false) {
     const track = this.snap.current;
     if (!track) return;
+    this.ready = false;
     // Once a song plays, the server may later drop it from its cache:
     // allow asking for it again next time it comes up.
     if (track.online?.video_id) this.prefetched.delete(track.online.video_id);
 
     const token = ++this.loadToken;
     this.set({ loading: true, error: "", position: this.pendingSeek ?? 0, duration: track.duration || 0 });
-    this.playId = newId();
-    this.listenReported = false;
+    if (!resume || !this.playId) {
+      this.playId = newId();
+      this.listenReported = false;
+    }
     let src: string;
     try {
       src = await this.sourceFor(track);
     } catch (e) {
       if (token !== this.loadToken) return;
+      this.audio.pause(); // the previous song may still be playing
       this.set({ loading: false, playing: false, error: track.local_path ? String(e) : `Not downloaded and the server is unreachable` });
       return;
     }
     if (token !== this.loadToken) return;
+    this.linkExpires = !track.online && !track.local_path ? (this.streamCache.get(track.id)?.expires_at ?? 0) : 0;
     this.audio.src = src;
+    this.ready = true;
     this.audio.load();
     this.pushSmtc(autoplay ? "playing" : "paused");
     if (autoplay) {
-      if (!track.online) homeApi.recordPlay(track.id).catch(() => {});
+      if (!track.online && !resume) homeApi.recordPlay(track.id).catch(() => {});
       if (!track.local_path && !track.online) {
         api.getSettings()
           .then((s) => {
@@ -353,6 +397,7 @@ class PlayerStore {
     const order = this.snap.shuffle ? shuffledOrder(tracks.length, start) : tracks.map((_, i) => i);
     const cursor = order.indexOf(start);
     this.pendingSeek = null;
+    this.retried = false;
     this.set({ queue: tracks, order, cursor, current: tracks[start], context, radio: false });
     this.radioMore = null;
     this.loadCurrent(true);
@@ -445,8 +490,10 @@ class PlayerStore {
       if (this.snap.queue.length) this.goTo(0, true);
       return;
     }
-    if (!this.audio.src) {
-      this.loadCurrent(true);
+    this.retried = false;
+    const expired = this.linkExpires > 0 && Date.now() / 1000 >= this.linkExpires;
+    if (!this.ready || this.audio.error || expired) {
+      this.reload();
       return;
     }
     this.audio.play().catch(() => {});
@@ -465,6 +512,7 @@ class PlayerStore {
     const { queue, order } = this.snap;
     if (cursor < 0 || cursor >= order.length) return;
     this.pendingSeek = null;
+    this.retried = false;
     this.set({ cursor, current: queue[order[cursor]], position: 0 });
     this.loadCurrent(autoplay);
     this.topUpRadio();
@@ -533,6 +581,7 @@ class PlayerStore {
       if (newCursor >= 0) this.loadCurrent(this.snap.playing);
       else {
         this.audio.pause();
+        this.ready = false;
         this.audio.removeAttribute("src");
         this.pushSmtc("stopped");
       }
