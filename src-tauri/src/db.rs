@@ -591,6 +591,21 @@ fn row_to_track(r: &rusqlite::Row) -> rusqlite::Result<Track> {
     })
 }
 
+/// The songs with these ids, in the same order. Ids no longer in the
+/// library are left out.
+pub fn tracks_by_ids(conn: &Connection, ids: &[String]) -> Result<Vec<Track>, String> {
+    let mut stmt = conn
+        .prepare(&format!("{TRACK_SELECT} WHERE t.id = ?1"))
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(t) = stmt.query_row([id], row_to_track).optional().map_err(|e| e.to_string())? {
+            out.push(t);
+        }
+    }
+    Ok(out)
+}
+
 pub struct TrackQuery {
     pub search: String,
     pub album_id: Option<String>,
@@ -858,4 +873,35 @@ pub fn summary(conn: &Connection) -> Result<Summary, String> {
             .and_then(|v| v.parse().ok())
             .unwrap_or(0),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_queue_lookup() {
+        let path = std::env::temp_dir().join(format!("downtify-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let conn = open(&path).unwrap();
+        conn.execute_batch("BEGIN").unwrap();
+        for i in 0..20_000 {
+            conn.execute(
+                "INSERT INTO tracks(id, json) VALUES(?1, ?2)",
+                params![format!("t{i}"), format!("{{\"id\":\"t{i}\"}}")],
+            )
+            .unwrap();
+        }
+        conn.execute_batch("COMMIT").unwrap();
+        // Same order as asked, and a song that's gone is left out.
+        let got = tracks_by_ids(&conn, &["t7".into(), "gone".into(), "t3".into()]).unwrap();
+        let ids: Vec<_> = got.iter().map(|t| t.row["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["t7", "t3"]);
+        let all: Vec<String> = (0..20_000).rev().map(|i| format!("t{i}")).collect();
+        let start = std::time::Instant::now();
+        assert_eq!(tracks_by_ids(&conn, &all).unwrap().len(), 20_000);
+        println!("20,000 songs looked up in {:?}", start.elapsed());
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
 }

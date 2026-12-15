@@ -651,6 +651,7 @@ img.tile-art {
   color: var(--fg-2);
 }
 .queue-list {
+  overflow-anchor: none;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -662,6 +663,12 @@ img.tile-art {
 }
 .queue-list li.current .q-title {
   color: var(--accent);
+}
+.q-more {
+  padding: 10px 12px;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.7;
 }
 .queue-list li.dim {
   opacity: 0.5;

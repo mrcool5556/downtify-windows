@@ -73,6 +73,47 @@ function shuffledOrder(n: number, first: number): number[] {
   return first >= 0 ? [first, ...rest] : rest;
 }
 
+/** The queue as saved between launches: an id for a library song, the
+ *  whole record for an online one (it isn't in the library to look up). */
+interface SavedState extends Partial<Omit<PlayerSnapshot, "queue">> {
+  tracks?: (string | Track)[];
+  /** Up to 0.6.3: full records, first 5000 only. */
+  queue?: Track[];
+}
+
+/** The saved queue with its songs looked up. Songs that are gone are left
+ *  out, and the order and playing spot adjusted to match. */
+async function loadSavedQueue(s: SavedState) {
+  const saved: (string | Track)[] = Array.isArray(s.tracks) ? s.tracks : Array.isArray(s.queue) ? s.queue : [];
+  const ids = [...new Set(saved.filter((t): t is string => typeof t === "string"))];
+  const byId = new Map((ids.length ? await api.tracksByIds(ids) : []).map((t) => [t.id, t]));
+  const queue: Track[] = [];
+  const newIndex = saved.map((entry) => {
+    const t = typeof entry === "string" ? byId.get(entry) : entry;
+    return t ? queue.push(t) - 1 : -1;
+  });
+  const savedOrder = Array.isArray(s.order) ? s.order : saved.map((_, i) => i);
+  const savedCursor = typeof s.cursor === "number" ? s.cursor : -1;
+  const order: number[] = [];
+  let cursor = -1;
+  let sameSong = false;
+  savedOrder.forEach((i, pos) => {
+    const at = newIndex[i] ?? -1;
+    if (pos === savedCursor) {
+      cursor = order.length; // its place, or the next song's if it's gone
+      sameSong = at >= 0;
+    }
+    if (at >= 0) order.push(at);
+  });
+  // Not a usable order: play in list order, staying on the same song.
+  if (order.length !== queue.length || new Set(order).size !== order.length) {
+    const song = order[cursor] ?? -1;
+    return { queue, order: queue.map((_, i) => i), cursor: song, sameSong };
+  }
+  if (cursor >= order.length) cursor = order.length - 1;
+  return { queue, order, cursor, sameSong };
+}
+
 class PlayerStore {
   private audio = new Audio();
   private listeners = new Set<Listener>();
@@ -106,6 +147,8 @@ class PlayerStore {
   private nowPlayingTimer: number | undefined;
   private loadToken = 0;
   private restored = false;
+  /** The saved queue is being read: don't save over it. */
+  private restoring = false;
   /** Position to apply once metadata for a restored track arrives. */
   private pendingSeek: number | null = null;
   /** The audio element holds the current song and hasn't failed. */
@@ -243,15 +286,15 @@ class PlayerStore {
   async restore() {
     if (this.restored) return;
     this.restored = true;
+    this.restoring = true;
     try {
-      const s = (await playerApi.getPlayerState()) as Partial<PlayerSnapshot> | null;
-      if (!s || !Array.isArray(s.queue)) {
+      const s = (await playerApi.getPlayerState()) as SavedState | null;
+      if (!s || !(Array.isArray(s.tracks) || Array.isArray(s.queue))) {
         this.audio.volume = this.snap.volume;
         return;
       }
-      const queue = s.queue as Track[];
-      const order = Array.isArray(s.order) && s.order.length === queue.length ? s.order : queue.map((_, i) => i);
-      const cursor = typeof s.cursor === "number" && s.cursor >= 0 && s.cursor < order.length ? s.cursor : -1;
+      const { queue, order, cursor, sameSong } = await loadSavedQueue(s);
+      const position = sameSong && typeof s.position === "number" ? s.position : 0;
       const volume = typeof s.volume === "number" ? Math.min(1, Math.max(0, s.volume)) : 0.8;
       this.audio.volume = volume;
       this.set({
@@ -262,20 +305,22 @@ class PlayerStore {
         shuffle: !!s.shuffle,
         repeat: s.repeat === "all" || s.repeat === "one" ? s.repeat : "off",
         current: cursor >= 0 ? queue[order[cursor]] : null,
-        position: typeof s.position === "number" ? s.position : 0,
+        position,
         context: (s.context as PlayContext | null) ?? null,
       });
       if (cursor >= 0) {
         // Show the track without starting it. A local file is loaded so
         // seeking works at once; a streamed one waits for play, so an
         // offline launch never shows a network error unasked.
-        this.pendingSeek = typeof s.position === "number" ? s.position : null;
+        this.pendingSeek = position || null;
         const cur = queue[order[cursor]];
         this.set({ duration: cur?.duration ?? 0, position: this.pendingSeek ?? 0 });
         if (cur?.local_path) await this.loadCurrent(false);
       }
     } catch {
       /* start fresh */
+    } finally {
+      this.restoring = false;
     }
   }
 
@@ -285,10 +330,11 @@ class PlayerStore {
   }
 
   private saveNow() {
+    if (this.restoring) return;
     const s = this.snap;
     playerApi
       .setPlayerState({
-        queue: s.queue.slice(0, 5000),
+        tracks: s.queue.map((t) => (t.online ? t : t.id)),
         order: s.order,
         cursor: s.cursor,
         position: this.resumePosition(),

@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Track, fmtDuration, homeApi, playerApi, PlaylistSummary, playlistsApi } from "../api";
 import { usePlayer } from "../player/usePlayer";
 import { likeBus } from "../likeBus";
@@ -24,6 +24,12 @@ function saveWidth(w: number): number {
   }
   return w;
 }
+
+/** Rows drawn around the playing song. A huge list would bog the panel down
+ *  if every song got a row; more are added on scrolling. */
+const ROWS_BEFORE = 5;
+const ROWS_AFTER = 20;
+const ROWS_STEP = 20;
 
 export function QueuePanel({ online }: { online: boolean }) {
   const { queue, order, cursor, current, player } = usePlayer();
@@ -62,6 +68,35 @@ export function QueuePanel({ online }: { online: boolean }) {
     handle.addEventListener("pointerup", onEnd);
     handle.addEventListener("lostpointercapture", onEnd);
   }
+  // How much of the queue is drawn. It starts over on each song change,
+  // which also scrolls back to the playing song.
+  const [more, setMore] = useState({ id: "", before: 0, after: 0 });
+  const here = current?.id ?? "";
+  const { before, after } = more.id === here ? more : { before: 0, after: 0 };
+  const first = Math.max(0, cursor - ROWS_BEFORE - before);
+  const last = Math.min(order.length, Math.max(cursor, 0) + 1 + ROWS_AFTER + after);
+  const listRef = useRef<HTMLOListElement>(null);
+  const endRef = useRef<HTMLLIElement>(null);
+  // Set when earlier songs are added above, to keep the view still.
+  const heightBefore = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list && heightBefore.current != null) list.scrollTop += list.scrollHeight - heightBefore.current;
+    heightBefore.current = null;
+  }, [first]);
+  function showEarlier() {
+    heightBefore.current = listRef.current?.scrollHeight ?? null;
+    setMore({ id: here, before: before + ROWS_STEP, after });
+  }
+  useEffect(() => {
+    const el = endRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver((es) => {
+      if (es.some((e) => e.isIntersecting)) setMore({ id: here, before, after: after + ROWS_STEP });
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [here, before, after, last, tab]);
   const setTab = (t: "queue" | "recent" | "like") => player.setPanelTab(t);
   const [recent, setRecent] = useState<Track[]>([]);
   useEffect(() => {
@@ -84,8 +119,8 @@ export function QueuePanel({ online }: { online: boolean }) {
   }, []);
 
   useEffect(() => {
-    currentRef.current?.scrollIntoView({ block: "start" });
-  }, [current?.id]);
+    if (tab === "queue") currentRef.current?.scrollIntoView({ block: "start" });
+  }, [current?.id, tab]);
 
   async function addToPlaylist(name: string, ids: string[]) {
     try {
@@ -188,8 +223,17 @@ export function QueuePanel({ online }: { online: boolean }) {
       ) : queue.length === 0 ? (
         <div className="empty">Nothing queued.</div>
       ) : (
-        <ol className="queue-list">
-          {order.map((qi, pos) => (
+        <ol className="queue-list" ref={listRef}>
+          {first > 0 && (
+            <li className="q-more">
+              <button className="link" onClick={showEarlier}>
+                Show earlier songs ({first.toLocaleString()})
+              </button>
+            </li>
+          )}
+          {order.slice(first, last).map((qi, i) => {
+            const pos = first + i;
+            return (
             <QueueRow
               key={`${pos}-${qi}`}
               index={qi}
@@ -216,7 +260,13 @@ export function QueuePanel({ online }: { online: boolean }) {
                 setDragOver(null);
               }}
             />
-          ))}
+            );
+          })}
+          {last < order.length && (
+            <li className="q-more" ref={endRef}>
+              {(order.length - last).toLocaleString()} more
+            </li>
+          )}
         </ol>
       )}
     </aside>
