@@ -664,6 +664,14 @@ img.tile-art {
 .queue-list li.current .q-title {
   color: var(--accent);
 }
+.q-divider {
+  padding: 12px 12px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
 .q-more {
   padding: 10px 12px;
   text-align: center;

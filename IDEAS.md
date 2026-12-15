@@ -8,7 +8,7 @@ Passing ideas, parked with enough detail to pick up later. Newest first.
 
 **Related:** "Keep playing after a playlist ends" below; both can use the same similar-songs lookup as radio.
 
-## Keep playing after a playlist ends (2026-12-15)
+## Keep playing after a playlist ends (2026-12-15) — DONE
 
 **Want:** when a playlist (or album, or any other list) runs out, the music carries on like radio does, instead of stopping.
 

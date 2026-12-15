@@ -4,7 +4,7 @@
 
 import { listen } from "@tauri-apps/api/event";
 import { Track, api, homeApi, localTrackUrl, playerApi } from "../api";
-import { onlineSource, prefetchStream, songKey } from "../discover";
+import { libraryIndex, onlineSource, prefetchStream, similarTo, songKey, toTrack } from "../discover";
 import { invoke } from "@tauri-apps/api/core";
 
 export type Repeat = "off" | "all" | "one";
@@ -46,6 +46,8 @@ export interface PlayerSnapshot {
   panelTab: "queue" | "recent" | "like";
   /** Radio: keep adding songs like the current one as the queue runs out. */
   radio: boolean;
+  /** Setting: when a list runs out, carry on with similar songs. */
+  keepGoing: boolean;
   context: PlayContext | null;
   /** Bumped when the user asks to see the list the queue came from. */
   revealNonce: number;
@@ -60,23 +62,42 @@ function newId(): string {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
 }
 
-/** Radio keeps at least this many songs queued after the playing one. */
+/** Songs kept queued after the playing one, by radio and "keep going". */
 const RADIO_AHEAD = 10;
+
+const KEEP_GOING_KEY = "downtify.keepGoing";
+const loadKeepGoing = () => localStorage.getItem(KEEP_GOING_KEY) !== "0";
+
+function shuffled(list: number[]): number[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 function shuffledOrder(n: number, first: number): number[] {
   const rest: number[] = [];
   for (let i = 0; i < n; i++) if (i !== first) rest.push(i);
-  for (let i = rest.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [rest[i], rest[j]] = [rest[j], rest[i]];
-  }
-  return first >= 0 ? [first, ...rest] : rest;
+  return first >= 0 ? [first, ...shuffled(rest)] : shuffled(rest);
+}
+
+/** Songs the user picked, without the mark for automatically added ones. */
+const picked = (tracks: Track[]) => (tracks.some((t) => t.auto) ? tracks.map((t) => (t.auto ? { ...t, auto: undefined } : t)) : tracks);
+
+/** Songs like this one, as the library copy where there is one. */
+async function similarSongs(t: Track): Promise<Track[]> {
+  const idx = await libraryIndex();
+  return (await similarTo(t.artist, t.title, 20)).map((s) => toTrack(s, idx));
 }
 
 /** The queue as saved between launches: an id for a library song, the
  *  whole record for an online one (it isn't in the library to look up). */
 interface SavedState extends Partial<Omit<PlayerSnapshot, "queue">> {
   tracks?: (string | Track)[];
+  /** Which entries of `tracks` were added automatically. */
+  similar?: number[];
   /** Up to 0.6.3: full records, first 5000 only. */
   queue?: Track[];
 }
@@ -87,10 +108,11 @@ async function loadSavedQueue(s: SavedState) {
   const saved: (string | Track)[] = Array.isArray(s.tracks) ? s.tracks : Array.isArray(s.queue) ? s.queue : [];
   const ids = [...new Set(saved.filter((t): t is string => typeof t === "string"))];
   const byId = new Map((ids.length ? await api.tracksByIds(ids) : []).map((t) => [t.id, t]));
+  const similar = new Set(Array.isArray(s.similar) ? s.similar : []);
   const queue: Track[] = [];
-  const newIndex = saved.map((entry) => {
+  const newIndex = saved.map((entry, i) => {
     const t = typeof entry === "string" ? byId.get(entry) : entry;
-    return t ? queue.push(t) - 1 : -1;
+    return t ? queue.push(similar.has(i) ? { ...t, auto: true } : t) - 1 : -1;
   });
   const savedOrder = Array.isArray(s.order) ? s.order : saved.map((_, i) => i);
   const savedCursor = typeof s.cursor === "number" ? s.cursor : -1;
@@ -137,6 +159,7 @@ class PlayerStore {
     lyricsOpen: false,
     panelTab: "queue",
     radio: false,
+    keepGoing: loadKeepGoing(),
     context: null,
     revealNonce: 0,
   };
@@ -185,6 +208,7 @@ class PlayerStore {
     a.addEventListener("play", () => {
       this.set({ playing: true, error: "" });
       this.prefetchNext();
+      this.topUp();
       this.pushNowPlaying("playing");
       this.startNowPlayingTimer();
     });
@@ -335,6 +359,7 @@ class PlayerStore {
     playerApi
       .setPlayerState({
         tracks: s.queue.map((t) => (t.online ? t : t.id)),
+        similar: s.queue.flatMap((t, i) => (t.auto ? [i] : [])),
         order: s.order,
         cursor: s.cursor,
         position: this.resumePosition(),
@@ -444,25 +469,24 @@ class PlayerStore {
     const cursor = order.indexOf(start);
     this.pendingSeek = null;
     this.retried = false;
-    this.set({ queue: tracks, order, cursor, current: tracks[start], context, radio: false });
-    this.radioMore = null;
+    const queue = picked(tracks);
+    this.set({ queue, order, cursor, current: queue[start], context, radio: false });
+    this.resetTopUp();
     this.loadCurrent(true);
   }
-
-  private radioMore: ((t: Track) => Promise<Track[]>) | null = null;
-  private radioBusy = false;
 
   /**
    * Make `tracks` (the playing song first) the queue and keep it going:
    * whenever fewer than RADIO_AHEAD songs are left, more like the queue's
    * songs are added. The playing song carries on; it isn't restarted.
    */
-  startRadio(tracks: Track[], more: (t: Track) => Promise<Track[]>) {
+  startRadio(tracks: Track[]) {
     if (tracks.length === 0) return;
+    tracks = picked(tracks);
     const { current } = this.snap;
     const context: PlayContext = { section: "home", scope: {}, search: "radio", localOnly: false };
     if (current && tracks[0].id === current.id) {
-      const queue = [current, ...tracks.slice(1)];
+      const queue = [...picked([current]), ...tracks.slice(1)];
       const order = this.snap.shuffle ? shuffledOrder(queue.length, 0) : queue.map((_, i) => i);
       this.set({ queue, order, cursor: 0, current, context, radio: true });
       this.scheduleSave();
@@ -470,50 +494,112 @@ class PlayerStore {
       this.playList(tracks, 0, context);
       this.set({ radio: true });
     }
-    this.radioMore = more;
-    this.radioSeeds = [];
-    this.radioEmpty = 0;
-    this.topUpRadio();
+    this.resetTopUp();
+    this.topUp();
   }
 
+  /** No more songs are added, by radio or after it. */
   stopRadio() {
-    this.radioMore = null;
+    this.resetTopUp();
+    this.noMore = true;
     this.set({ radio: false });
   }
 
-  /** Songs already used to find more, so each top-up asks about a new one. */
-  private radioSeeds: string[] = [];
-  private radioEmpty = 0;
+  // ── Adding similar songs when the queue runs low ────────────────────
 
-  private topUpRadio() {
-    const { radio, cursor, order, current } = this.snap;
-    if (!radio || !this.radioMore || this.radioBusy || !current) return;
+  private topUpBusy = false;
+  /** Songs already used to find more, so each top-up asks about a new one. */
+  private topUpSeeds: string[] = [];
+  private topUpEmpty = 0;
+  /** Changes with each new queue, so a late answer isn't added to it. */
+  private topUpRun = 0;
+  /** Radio was stopped: leave this queue alone. */
+  private noMore = false;
+  /** The last song ended while more were being looked up: play them when
+   *  they arrive. */
+  private waitingForMore = false;
+
+  private resetTopUp() {
+    this.topUpRun++;
+    this.topUpBusy = false;
+    this.topUpSeeds = [];
+    this.topUpEmpty = 0;
+    this.noMore = false;
+    this.waitingForMore = false;
+  }
+
+  /** Radio always adds more. Any other list does once it runs out, unless
+   *  it's set to repeat or only shows songs on this PC. */
+  private wantsMore(): boolean {
+    const { radio, keepGoing, repeat, context } = this.snap;
+    return radio || (keepGoing && !this.noMore && repeat === "off" && !context?.localOnly);
+  }
+
+  setKeepGoing(on: boolean) {
+    try {
+      localStorage.setItem(KEEP_GOING_KEY, on ? "1" : "0");
+    } catch {
+      /* fine */
+    }
+    this.set({ keepGoing: on });
+    this.settleTopUp();
+  }
+
+  /** After a change to what wantsMore() looks at: take the similar songs
+   *  still to come out of the queue, or start adding them. */
+  private settleTopUp() {
+    if (this.wantsMore()) {
+      if (this.snap.playing) this.topUp();
+      return;
+    }
+    const { queue, order, cursor } = this.snap;
+    const drop = new Set(order.slice(cursor + 1).filter((i) => queue[i]?.auto));
+    if (drop.size === 0) return;
+    const newIndex = new Map<number, number>();
+    const kept = queue.filter((_, i) => !drop.has(i) && newIndex.set(i, newIndex.size));
+    this.set({ queue: kept, order: order.filter((i) => !drop.has(i)).map((i) => newIndex.get(i)!) });
+    this.scheduleSave();
+  }
+
+  private topUp() {
+    const { cursor, order, current } = this.snap;
+    if (this.topUpBusy || !current || !this.wantsMore()) return;
     if (order.length - 1 - cursor >= RADIO_AHEAD) return;
     // Ask about the newest queued song not asked about yet, so the radio
     // drifts along instead of repeating the same handful.
     const q = this.snap.queue;
-    const seed = [...order].reverse().map((i) => q[i]).find((t) => t && !this.radioSeeds.includes(t.id)) ?? current;
-    this.radioSeeds.push(seed.id);
-    this.radioBusy = true;
-    this.radioMore(seed)
+    const seed = [...order].reverse().map((i) => q[i]).find((t) => t && !this.topUpSeeds.includes(t.id)) ?? current;
+    this.topUpSeeds.push(seed.id);
+    this.topUpBusy = true;
+    const run = this.topUpRun;
+    similarSongs(seed)
       .then((more) => {
+        // Another list was started, or adding was turned off, meanwhile.
+        if (run !== this.topUpRun || !this.wantsMore()) return -1;
         const have = new Set(this.snap.queue.map((t) => t.id));
-        const fresh = more.filter((t) => !have.has(t.id)).slice(0, RADIO_AHEAD);
+        const auto = !this.snap.radio;
+        const fresh = more
+          .filter((t) => !have.has(t.id) && have.add(t.id))
+          .slice(0, RADIO_AHEAD)
+          .map((t) => (auto ? { ...t, auto } : t));
         if (fresh.length) {
           const base = this.snap.queue.length;
           this.set({ queue: [...this.snap.queue, ...fresh], order: [...this.snap.order, ...fresh.map((_, i) => base + i)] });
           this.scheduleSave();
-          if (this.snap.playing) this.prefetchNext();
+          if (this.waitingForMore) this.goTo(this.snap.cursor + 1, true);
+          else if (this.snap.playing) this.prefetchNext();
         }
         return fresh.length;
       })
       .catch(() => -1)
       .then((added) => {
-        this.radioBusy = false;
+        if (run !== this.topUpRun) return;
+        this.topUpBusy = false;
         // Nothing new from that song: try the next one, three times at most
         // in a row; the next song change tries again anyway.
-        this.radioEmpty = added === 0 ? this.radioEmpty + 1 : 0;
-        if (added === 0 && this.radioEmpty < 3) this.topUpRadio();
+        this.topUpEmpty = added === 0 ? this.topUpEmpty + 1 : 0;
+        if (added === 0 && this.topUpEmpty < 3) this.topUp();
+        else if (added <= 0) this.waitingForMore = false;
       });
   }
 
@@ -532,6 +618,7 @@ class PlayerStore {
   }
 
   play() {
+    this.waitingForMore = false;
     if (!this.snap.current) {
       if (this.snap.queue.length) this.goTo(0, true);
       return;
@@ -546,6 +633,7 @@ class PlayerStore {
   }
 
   pause() {
+    this.waitingForMore = false;
     this.audio.pause();
   }
 
@@ -559,9 +647,10 @@ class PlayerStore {
     if (cursor < 0 || cursor >= order.length) return;
     this.pendingSeek = null;
     this.retried = false;
+    this.waitingForMore = false;
     this.set({ cursor, current: queue[order[cursor]], position: 0 });
     this.loadCurrent(autoplay);
-    this.topUpRadio();
+    this.topUp();
   }
 
   next() {
@@ -571,6 +660,7 @@ class PlayerStore {
     else {
       this.pause();
       this.audio.currentTime = 0;
+      this.waitForMore();
     }
   }
 
@@ -591,7 +681,7 @@ class PlayerStore {
     }
     const { queue, order, cursor } = this.snap;
     const base = queue.length;
-    const newQueue = [...queue, ...tracks];
+    const newQueue = [...queue, ...picked(tracks)];
     const inserted = tracks.map((_, i) => base + i);
     const at = cursor + 1;
     const newOrder = [...order.slice(0, at), ...inserted, ...order.slice(at)];
@@ -599,16 +689,19 @@ class PlayerStore {
     this.scheduleSave();
   }
 
-  /** Append tracks to the end of the queue. */
+  /** Add tracks to the end of the queue, ahead of the similar songs the
+   *  player added itself. */
   addToQueue(tracks: Track[]) {
     if (tracks.length === 0) return;
     if (this.snap.queue.length === 0) {
       this.playList(tracks, 0);
       return;
     }
-    const { queue, order } = this.snap;
+    const { queue, order, cursor } = this.snap;
     const base = queue.length;
-    this.set({ queue: [...queue, ...tracks], order: [...order, ...tracks.map((_, i) => base + i)] });
+    const auto = order.findIndex((i, pos) => pos > cursor && queue[i]?.auto);
+    const at = auto >= 0 ? auto : order.length;
+    this.set({ queue: [...queue, ...picked(tracks)], order: [...order.slice(0, at), ...tracks.map((_, i) => base + i), ...order.slice(at)] });
     this.scheduleSave();
   }
 
@@ -641,7 +734,7 @@ class PlayerStore {
 
   /** Reorder within the play order: move the entry at order position `from` to `to`. */
   moveInOrder(from: number, to: number) {
-    const { order, cursor } = this.snap;
+    const { queue, order, cursor } = this.snap;
     if (from === to || from < 0 || to < 0 || from >= order.length || to >= order.length) return;
     const newOrder = [...order];
     const [item] = newOrder.splice(from, 1);
@@ -650,6 +743,11 @@ class PlayerStore {
     if (cursor === from) newCursor = to;
     else if (from < cursor && to >= cursor) newCursor = cursor - 1;
     else if (from > cursor && to <= cursor) newCursor = cursor + 1;
+    // A similar song dragged up among the list's own is now one of them.
+    const below = newOrder[to + 1];
+    if (queue[item]?.auto && below !== undefined && !queue[below]?.auto) {
+      this.set({ queue: queue.map((t, i) => (i === item ? { ...t, auto: undefined } : t)) });
+    }
     this.set({ order: newOrder, cursor: newCursor });
     this.scheduleSave();
   }
@@ -680,7 +778,15 @@ class PlayerStore {
       this.set({ playing: false });
       this.pushNowPlaying("stopped");
       this.pushSmtc("paused");
+      this.waitForMore();
     }
+  }
+
+  /** At the end of the queue: carry on once similar songs arrive. */
+  private waitForMore() {
+    if (!this.wantsMore()) return;
+    this.topUp();
+    this.waitingForMore = this.topUpBusy;
   }
 
   seek(seconds: number) {
@@ -712,20 +818,34 @@ class PlayerStore {
     const shuffle = !this.snap.shuffle;
     const { queue, order, cursor } = this.snap;
     const currentIndex = cursor >= 0 ? order[cursor] : -1;
-    const newOrder = shuffle ? shuffledOrder(queue.length, currentIndex) : queue.map((_, i) => i);
+    // Similar songs the player added always stay after the list's own.
+    const ownFirst = (list: number[]) => [...list.filter((i) => !queue[i].auto), ...list.filter((i) => queue[i].auto)];
+    let newOrder: number[];
+    if (currentIndex >= 0 && queue[currentIndex].auto) {
+      // The list itself has played: only what's still to come changes.
+      const rest = order.slice(cursor + 1);
+      newOrder = [...order.slice(0, cursor + 1), ...ownFirst(shuffle ? shuffled(rest) : rest.sort((a, b) => a - b))];
+    } else {
+      const all = queue.map((_, i) => i);
+      const autos = all.filter((i) => queue[i].auto);
+      const own = all.filter((i) => !queue[i].auto);
+      const first = shuffle && currentIndex >= 0 ? [currentIndex] : [];
+      newOrder = shuffle ? [...first, ...shuffled(own.filter((i) => i !== currentIndex)), ...autos] : [...own, ...autos];
+    }
     this.set({ shuffle, order: newOrder, cursor: currentIndex >= 0 ? newOrder.indexOf(currentIndex) : -1 });
     this.scheduleSave();
+    if (this.snap.playing) this.topUp();
   }
 
   setRepeat(r: Repeat) {
     this.set({ repeat: r });
     this.scheduleSave();
+    this.settleTopUp();
   }
 
   cycleRepeat() {
     const next: Repeat = this.snap.repeat === "off" ? "all" : this.snap.repeat === "all" ? "one" : "off";
-    this.set({ repeat: next });
-    this.scheduleSave();
+    this.setRepeat(next);
   }
 
   setQueueOpen(open: boolean) {
@@ -748,7 +868,7 @@ class PlayerStore {
    * (playing or queued) for the library one. Playback carries on.
    */
   replaceOnline(key: string, local: Track) {
-    const swap = (t: Track) => (t.online && songKey(t.title, t.artist) === key ? local : t);
+    const swap = (t: Track) => (t.online && songKey(t.title, t.artist) === key ? (t.auto ? { ...local, auto: true } : local) : t);
     const queue = this.snap.queue.map(swap);
     const current = this.snap.current ? swap(this.snap.current) : this.snap.current;
     if (current === this.snap.current && queue.every((t, i) => t === this.snap.queue[i])) return;

@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Track, fmtDuration, homeApi, playerApi, PlaylistSummary, playlistsApi } from "../api";
 import { usePlayer } from "../player/usePlayer";
 import { likeBus } from "../likeBus";
@@ -75,6 +75,8 @@ export function QueuePanel({ online }: { online: boolean }) {
   const { before, after } = more.id === here ? more : { before: 0, after: 0 };
   const first = Math.max(0, cursor - ROWS_BEFORE - before);
   const last = Math.min(order.length, Math.max(cursor, 0) + 1 + ROWS_AFTER + after);
+  // Where the similar songs the player added itself begin.
+  const similarFrom = order.findIndex((i) => queue[i]?.auto);
   const listRef = useRef<HTMLOListElement>(null);
   const endRef = useRef<HTMLLIElement>(null);
   // Set when earlier songs are added above, to keep the view still.
@@ -234,8 +236,13 @@ export function QueuePanel({ online }: { online: boolean }) {
           {order.slice(first, last).map((qi, i) => {
             const pos = first + i;
             return (
+            <Fragment key={`${pos}-${qi}`}>
+            {pos === similarFrom && (
+              <li className="q-divider" title="Added because the list is running out. Turn this off in Settings → Playback.">
+                Similar songs
+              </li>
+            )}
             <QueueRow
-              key={`${pos}-${qi}`}
               index={qi}
               isCurrent={pos === cursor}
               dim={pos < cursor}
@@ -260,6 +267,7 @@ export function QueuePanel({ online }: { online: boolean }) {
                 setDragOver(null);
               }}
             />
+            </Fragment>
             );
           })}
           {last < order.length && (
@@ -401,7 +409,7 @@ function LikeThis({ online, radio, openMenu }: { online: boolean; radio: boolean
     if (!current || !songs) return;
     const idx = await libraryIndex();
     const tracks = [current, ...songs.map((s) => toTrack(s, idx)).filter((t) => t.id !== current.id)];
-    player.startRadio(tracks, async (t) => (await similarTo(t.artist, t.title, 20)).map((s) => toTrack(s, idx)));
+    player.startRadio(tracks);
     player.setPanelTab("queue");
   }
 

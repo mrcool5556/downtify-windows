@@ -7,6 +7,7 @@ import { setLayout, useLayout } from "../layout";
 import { ThemePage } from "./ThemePage";
 import { lookDraft, useLookDraft } from "../lookDraft";
 import { downloadsApi } from "../downloads";
+import { usePlayer } from "../player/usePlayer";
 import { checkForUpdates, fmtMb, installUpdate, useUpdates } from "../updates";
 
 interface Props {
@@ -137,8 +138,17 @@ function General({ settings, onSettings, setError, setTab }: Sub & { setTab: (t:
 }
 
 function Playback({ settings, onSettings, setError }: Sub) {
+  const { keepGoing, player } = usePlayer();
   return (
     <>
+      <section className="card">
+        <h2>When a list ends</h2>
+        <label className="check">
+          <input type="checkbox" checked={keepGoing} onChange={(e) => player.setKeepGoing(e.target.checked)} />
+          Keep playing similar songs
+        </label>
+        <p className="hint">They join the queue after your playlist or album, never the playlist itself. Off while repeat is on or the list only shows songs on this PC.</p>
+      </section>
       <section className="card">
         <h2>Streaming quality</h2>
         <p className="hint">Downloaded tracks always play from disk. This only affects songs streamed from the server.</p>

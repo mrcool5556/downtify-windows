@@ -63,6 +63,8 @@ export interface Track {
   orphaned: boolean;
   /** Set for songs from outside the library (Discover, online search). */
   online?: { cover: string; video_id?: string; preview?: string; song: unknown };
+  /** Queue entries only: a similar song the player added after the list. */
+  auto?: boolean;
 }
 
 export interface Album {
