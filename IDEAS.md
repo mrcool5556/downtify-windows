@@ -2,6 +2,20 @@
 
 Passing ideas, parked with enough detail to pick up later. Newest first.
 
+## Smart shuffle: sprinkle in similar songs (2026-12-15)
+
+**Want:** like Spotify's Smart Shuffle: while a playlist plays shuffled, songs similar to the ones in it are mixed in at random. They are marked in the queue and not added to the playlist.
+
+**Related:** "Keep playing after a playlist ends" below; both can use the same similar-songs lookup as radio.
+
+## Keep playing after a playlist ends (2026-12-15)
+
+**Want:** when a playlist (or album, or any other list) runs out, the music carries on like radio does, instead of stopping.
+
+**Now:** playing a list queues all of it and playback stops after the last song. Only Start radio tops the queue up.
+
+**Proposed:** still queue the whole list, then start adding similar songs once fewer than 10 are left (the existing `topUpRadio` in `src/player/store.ts`). Not while repeat is on or the app is offline. On/off switch in Settings → Playback.
+
 ## Live progress on the Downloads page (2026-12-03) — DONE
 
 **Want:** when you start a download and open Downloads, the song is already listed while it downloads, with a highlighted progress bar across its row. When it finishes, the row stays highlighted until you press the Clear button at the top of the page.
