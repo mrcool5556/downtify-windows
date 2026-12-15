@@ -3663,3 +3663,15 @@ table.tracks tr.dlmark-done td:first-child {
 .sidebar small.badge {
   color: var(--on-accent);
 }
+
+/* Hover: a wash of the text colour, so it shows on every theme (dark or
+   light). Playing and selected rows keep their own colour. */
+.ctx-item:hover:not(.disabled) {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+table.tracks tbody tr:hover:not(.selected):not(.current) td {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.queue-list li:not(.current) .rowbtn:hover {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
