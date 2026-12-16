@@ -23,6 +23,7 @@ import {
 import { usePlayer } from "../player/usePlayer";
 import { player as playerSingleton } from "../player/store";
 import { likeBus } from "../likeBus";
+import { saveAndLike } from "../saveLike";
 import { DensityPicker, useLayout } from "../layout";
 import { DownloadButton } from "../components/DownloadButton";
 import { Downloads } from "./Downloads";
@@ -1176,11 +1177,15 @@ export function trackMenu(
     items.push({
       label: one.liked ? "Unlike" : "Like",
       disabled: !env.online,
-      onClick: () =>
-        playerApi
-          .setLike(one.id, !one.liked)
-          .then((liked) => likeBus.emit(one.id, liked))
-          .catch(() => {}),
+      onClick: () => {
+        // A song from outside the library is saved on the server first.
+        if (one.online) saveAndLike(one).catch(() => {});
+        else
+          playerApi
+            .setLike(one.id, !one.liked)
+            .then((liked) => likeBus.emit(one.id, liked))
+            .catch(() => {});
+      },
     });
   }
   if (!allLocal) items.push({ label: label("Download to this PC"), disabled: !env.online, onClick: () => downloadsApi.download(tracks.filter((t) => !t.local_path).map((t) => t.id)) });

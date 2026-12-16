@@ -869,6 +869,7 @@ table.tracks.compact td {
   font-size: 14px;
 }
 .q-row:hover .heart,
+.q-row .heart:has(.heart-saving),
 .q-row .heart.on {
   opacity: 1;
 }

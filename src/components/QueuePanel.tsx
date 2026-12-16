@@ -5,7 +5,7 @@ import { likeBus } from "../likeBus";
 import { MenuItem, useContextMenu } from "../components/ContextMenu";
 import { trackMenu } from "../views/Library";
 import { api } from "../api";
-import { OnlineList } from "./OnlineList";
+import { OnlineList, RowHeart } from "./OnlineList";
 import { OnlineSong, libraryIndex, similarTo, songArtist, songKey, toTrack } from "../discover";
 
 /** Side panel width: dragged at its left edge, kept between sessions. */
@@ -303,17 +303,6 @@ const QueueRow = forwardRef<HTMLLIElement, RowProps>(function QueueRow(
   const t = queue[index];
   if (!t) return null;
 
-  async function toggleLike(e: React.MouseEvent) {
-    e.stopPropagation();
-    if (!online) return;
-    try {
-      const liked = await playerApi.setLike(t.id, !t.liked);
-      likeBus.emit(t.id, liked);
-    } catch {
-      /* keep as is */
-    }
-  }
-
   return (
     <li
       ref={ref}
@@ -338,9 +327,7 @@ const QueueRow = forwardRef<HTMLLIElement, RowProps>(function QueueRow(
           </span>
         </span>
         <span className="q-end">
-          <button className={`icon heart ${t.liked ? "on" : ""}`} disabled={!online} onClick={toggleLike} title={t.liked ? "Unlike" : "Like"}>
-            {t.liked ? "♥" : "♡"}
-          </button>
+          <RowHeart track={t} online={online} />
           <small>{fmtDuration(t.duration)}</small>
         </span>
         <button

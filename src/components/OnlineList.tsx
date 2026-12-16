@@ -109,7 +109,7 @@ export function OnlineList({
 }
 
 /** Like a song; one from outside the library is saved on the server first. */
-function RowHeart({ track, online }: { track: Track; online: boolean }) {
+export function RowHeart({ track, online }: { track: Track; online: boolean }) {
   const [liked, setLiked] = useState(track.liked);
   const pending = usePendingLike(track);
   useEffect(() => setLiked(track.liked), [track.id, track.liked]);
