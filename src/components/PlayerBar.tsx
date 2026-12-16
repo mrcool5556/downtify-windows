@@ -205,9 +205,9 @@ export function PlayerBar({ online, onReveal, onMini }: { online: boolean; onRev
           <span className="pb-time">{fmtDuration(p.duration)}</span>
         </div>
         )}
-        {(p.error || barNotice) && (
+        {(p.error || p.skipNote || barNotice) && (
           <div className={`pb-status ${p.error ? "err" : ""}`} role="status">
-            {p.error || barNotice}
+            {p.error || p.skipNote || barNotice}
           </div>
         )}
       </div>

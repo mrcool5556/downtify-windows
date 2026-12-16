@@ -189,6 +189,7 @@ export interface StreamUrl {
 
 export const playerApi = {
   streamUrl: (trackId: string) => invoke<StreamUrl>("stream_url", { trackId }),
+  onlineError: (videoId: string) => invoke<string | null>("online_error", { videoId }),
   setLike: (trackId: string, liked: boolean) => invoke<boolean>("set_like", { trackId, liked }),
   reportListen: (trackId: string, playId: string) => invoke<void>("report_listen", { trackId, playId }),
   flushListens: () => invoke<number>("flush_listens"),

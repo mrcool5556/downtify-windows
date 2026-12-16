@@ -137,7 +137,7 @@ fn http(timeout: Duration) -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-async fn read_error(resp: reqwest::Response) -> String {
+pub(crate) async fn read_error(resp: reqwest::Response) -> String {
     let status = resp.status();
     let body: Value = resp.json().await.unwrap_or(Value::Null);
     let detail = body

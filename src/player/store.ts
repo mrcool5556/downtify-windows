@@ -41,6 +41,8 @@ export interface PlayerSnapshot {
   smart: boolean;
   repeat: Repeat;
   error: string;
+  /** Briefly: a song that wouldn't play was skipped, and why. */
+  skipNote: string;
   queueOpen: boolean;
   /** The lyrics page is showing over the song list. */
   lyricsOpen: boolean;
@@ -59,6 +61,9 @@ type Listener = () => void;
 
 const SAVE_DEBOUNCE_MS = 1500;
 const NOW_PLAYING_EVERY_MS = 30_000;
+/** Songs skipped in a row because they wouldn't play, before stopping. */
+const MAX_SKIPS = 3;
+const SKIP_NOTE_MS = 8000;
 
 function newId(): string {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
@@ -182,6 +187,7 @@ class PlayerStore {
     smart: false,
     repeat: "off",
     error: "",
+    skipNote: "",
     queueOpen: false,
     lyricsOpen: false,
     panelTab: "queue",
@@ -211,6 +217,11 @@ class PlayerStore {
   private linkExpires = 0;
   /** A failed song gets one fresh start by itself per press of play. */
   private retried = false;
+  /** The user chose this very song: if it won't play, say so and stay on it. */
+  private picked = false;
+  /** Songs skipped in a row because they wouldn't play. */
+  private skips = 0;
+  private skipNoteTimer: number | undefined;
 
   private unlistenKeys: Promise<() => void> | null = null;
 
@@ -251,13 +262,19 @@ class PlayerStore {
       this.scheduleSave();
     });
     a.addEventListener("waiting", () => this.set({ loading: true }));
-    a.addEventListener("canplay", () => this.set({ loading: false }));
+    a.addEventListener("canplay", () => {
+      this.skips = 0;
+      this.set({ loading: false });
+    });
     a.addEventListener("ended", () => this.onEnded());
     a.addEventListener("error", () => {
       // A failure of the previous song while the next one is being looked up.
       if (!this.ready) return;
       this.ready = false;
-      if (this.snap.current) this.streamCache.delete(this.snap.current.id);
+      const { current } = this.snap;
+      if (current) this.streamCache.delete(current.id);
+      // A preview link runs out too.
+      if (current?.online && !current.online.video_id) current.online.preview = undefined;
       // Streaming links run out and connections drop, so get a new link and
       // carry on. While paused, stay quiet: play() loads it again.
       if (!this.snap.playing) {
@@ -269,8 +286,7 @@ class PlayerStore {
         this.reload();
         return;
       }
-      const code = a.error?.code;
-      this.set({ loading: false, playing: false, error: code === 4 ? "Can't play this track (unsupported or unreachable)" : "Playback error" });
+      this.giveUp(a.error?.code === 4 ? "Can't play this track (unsupported or unreachable)" : "Playback error");
     });
     a.addEventListener("timeupdate", () => this.maybeReportListen());
 
@@ -502,6 +518,31 @@ class PlayerStore {
     this.scheduleSave();
   }
 
+  /** The current song won't play. If it came up by itself, go on with the
+   *  next one, up to MAX_SKIPS in a row; otherwise stop and say why. */
+  private async giveUp(error: string) {
+    const track = this.snap.current;
+    const token = this.loadToken;
+    const vid = track?.online?.video_id;
+    const reason = vid ? await playerApi.onlineError(vid).catch(() => null) : null;
+    // Another song was started meanwhile.
+    if (!track || token !== this.loadToken) return;
+    if (reason) error = `Couldn't stream this song: ${reason}`;
+    const { cursor, order, repeat, playing } = this.snap;
+    const next = cursor + 1 < order.length ? cursor + 1 : repeat === "all" ? 0 : -1;
+    if (playing && !this.picked && repeat !== "one" && next >= 0 && next !== cursor && this.skips < MAX_SKIPS) {
+      this.skips++;
+      this.set({ skipNote: `Skipped "${track.title}". ${error}` });
+      window.clearTimeout(this.skipNoteTimer);
+      this.skipNoteTimer = window.setTimeout(() => this.set({ skipNote: "" }), SKIP_NOTE_MS);
+      this.goTo(next, true);
+      return;
+    }
+    if (this.skips >= MAX_SKIPS) error = `Stopped: ${this.skips + 1} songs in a row wouldn't play. ${error}`;
+    this.skips = 0;
+    this.set({ loading: false, playing: false, error, skipNote: "" });
+  }
+
   // ── Controls ────────────────────────────────────────────────────────
 
   /** Play `tracks[startIndex]` and make `tracks` the queue. */
@@ -513,6 +554,8 @@ class PlayerStore {
     const cursor = order.indexOf(start);
     this.pendingSeek = null;
     this.retried = false;
+    this.picked = true;
+    this.skips = 0;
     const queue = picked(tracks);
     this.set({ queue, order, cursor, current: queue[start], context, radio: false });
     this.resetTopUp(context ? JSON.stringify(context) : "");
@@ -776,6 +819,8 @@ class PlayerStore {
     this.retried = false;
     const expired = this.linkExpires > 0 && Date.now() / 1000 >= this.linkExpires;
     if (!this.ready || this.audio.error || expired) {
+      this.picked = true;
+      this.skips = 0;
       this.reload();
       return;
     }
@@ -792,11 +837,14 @@ class PlayerStore {
     else this.play();
   }
 
-  private goTo(cursor: number, autoplay: boolean) {
+  /** `picked`: the user chose this song, it didn't just come up. */
+  private goTo(cursor: number, autoplay: boolean, picked = false) {
     const { queue, order } = this.snap;
     if (cursor < 0 || cursor >= order.length) return;
     this.pendingSeek = null;
     this.retried = false;
+    this.picked = picked;
+    if (picked) this.skips = 0;
     this.waitingForMore = false;
     this.set({ cursor, current: queue[order[cursor]], position: 0 });
     this.loadCurrent(autoplay);
@@ -820,7 +868,7 @@ class PlayerStore {
       this.seek(0);
       return;
     }
-    this.goTo(this.snap.cursor - 1, true);
+    this.goTo(this.snap.cursor - 1, true, true);
   }
 
   /** Put tracks right after the current song. */
@@ -913,12 +961,13 @@ class PlayerStore {
     if (tracks.length === 0) return;
     if (!this.snap.shuffle) this.set({ shuffle: true });
     this.playList(tracks, Math.floor(Math.random() * tracks.length), context);
+    this.picked = false; // a random song, not a chosen one
   }
 
   /** Jump to a queue entry (index into `queue`, not `order`). */
   playQueueIndex(index: number) {
     const cursor = this.snap.order.indexOf(index);
-    if (cursor >= 0) this.goTo(cursor, true);
+    if (cursor >= 0) this.goTo(cursor, true, true);
   }
 
   private onEnded() {

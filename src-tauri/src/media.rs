@@ -10,6 +10,7 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, UriSchemeContext, UriSchemeResponder};
@@ -19,6 +20,32 @@ use crate::db;
 use crate::AppState;
 
 const CHUNK: u64 = 2 * 1024 * 1024;
+
+/// Why the last `/online/` song failed (video id, reason): the audio element
+/// only reports that it did, so the player asks for this.
+static ONLINE_ERROR: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+fn set_online_error(video_id: &str, reason: String) {
+    if let Ok(mut e) = ONLINE_ERROR.lock() {
+        *e = Some((video_id.to_string(), reason));
+    }
+}
+
+#[tauri::command]
+pub fn online_error(video_id: String) -> Option<String> {
+    let e = ONLINE_ERROR.lock().ok()?;
+    e.as_ref().filter(|(id, _)| *id == video_id).map(|(_, reason)| reason.clone())
+}
+
+fn online_net_error(e: &reqwest::Error) -> String {
+    if e.is_connect() {
+        "The server is unreachable".into()
+    } else if e.is_timeout() {
+        "The server took too long to fetch it".into()
+    } else {
+        "The connection to the server dropped".into()
+    }
+}
 
 pub fn handle(ctx: UriSchemeContext<'_, tauri::Wry>, req: Request<Vec<u8>>, responder: UriSchemeResponder) {
     let app = ctx.app_handle().clone();
@@ -334,9 +361,13 @@ async fn serve_online(app: &AppHandle, video_id: &str, range: Option<&str>) -> R
     if let Some(r) = range {
         req = req.header(header::RANGE, r);
     }
-    let resp = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+    let resp = req.send().await.map_err(|e| {
+        set_online_error(video_id, online_net_error(&e));
+        StatusCode::BAD_GATEWAY
+    })?;
     let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     if !status.is_success() {
+        set_online_error(video_id, crate::server::read_error(resp).await);
         return Err(status);
     }
     let mut b = Response::builder()
@@ -349,7 +380,14 @@ async fn serve_online(app: &AppHandle, video_id: &str, range: Option<&str>) -> R
             b = b.header(name.clone(), v.clone());
         }
     }
-    let bytes = resp.bytes().await.map_err(|_| StatusCode::BAD_GATEWAY)?.to_vec();
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| {
+            set_online_error(video_id, online_net_error(&e));
+            StatusCode::BAD_GATEWAY
+        })?
+        .to_vec();
     b = b.header(header::CONTENT_LENGTH, bytes.len().to_string());
     b.body(bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
