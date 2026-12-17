@@ -249,7 +249,8 @@ pub fn replace_likes(conn: &mut Connection, ids: &[String]) -> Result<(), String
     tx.execute("DELETE FROM likes", []).map_err(|e| e.to_string())?;
     {
         let mut ins = tx
-            .prepare("INSERT INTO likes(track_id, position) VALUES(?1, ?2)")
+            // The server can list a song twice: keep its first place.
+            .prepare("INSERT OR IGNORE INTO likes(track_id, position) VALUES(?1, ?2)")
             .map_err(|e| e.to_string())?;
         for (i, id) in ids.iter().enumerate() {
             ins.execute(params![id, i as i64])
@@ -878,6 +879,21 @@ pub fn summary(conn: &Connection) -> Result<Summary, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn likes_listed_twice() {
+        let path = std::env::temp_dir().join(format!("downtify-likes-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut conn = open(&path).unwrap();
+        let ids: Vec<String> = ["a", "b", "a", "c"].iter().map(|s| s.to_string()).collect();
+        replace_likes(&mut conn, &ids).unwrap();
+        let mut q = conn.prepare("SELECT track_id FROM likes ORDER BY position").unwrap();
+        let got: Vec<String> = q.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+        assert_eq!(got, ["a", "b", "c"]);
+        drop(q);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn saved_queue_lookup() {
