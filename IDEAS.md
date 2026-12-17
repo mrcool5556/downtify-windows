@@ -2,6 +2,22 @@
 
 Passing ideas, parked with enough detail to pick up later. Newest first.
 
+## Paste a Spotify playlist or album link (2026-12-17) — PLANNED
+
+**Want:** pasting a playlist or album link downloads it all on the server at once, like the server's web page does (today the app sends it as one song and the server refuses: "Only Spotify track URLs are supported here"). A small card then asks where the songs go: Add to Liked, Add to playlist, or New playlist (named after the source). A Cancel button cancels the whole download; there is no plain close button. The download itself runs in the server queue, so closing the app doesn't stop it.
+
+**Server facts:** resolve the link with `GET /api/url?url=` (songs), then `POST /api/download/batch` with `songs`, `playlist_url` and `skip_if_in_library`. The server has no "like it when it arrives" or "add it to a playlist when it arrives", so the app does those after each sync. Cancel = `DELETE /api/queue/item?song_id=` for each job.
+
+## Server queue in the app (2026-12-17) — IDEA
+
+**Want:** see the server's download queue in the app, like the server's Queue page (in progress, waiting, failed, playlist downloads with progress bars), but without its giant list on the front page. Place: a "Server queue" tab in Downloads, or a "Queued downloads" section on Home. Songs on their way should show that they're being added.
+
+**Server facts:** `GET /api/queue` lists jobs with `status`, `progress` and `position` (place in line); `GET /api/queue/state` says whether it's paused. Not yet checked: whether a paired device may call these.
+
+## Heart on a song far down the server queue (2026-12-17) — IDEA
+
+**Problem:** on a server with 700+ songs waiting, a hearted song from outside the library pulses until its turn comes, which looks broken. **Want:** show it as queued (or liked at once) instead of pulsing, e.g. a solid heart with a small clock and "In the server queue, #412; liked when it arrives". The server can only like a song once it's in the library.
+
 ## Smart shuffle: sprinkle in similar songs (2026-12-15) — DONE
 
 **Want:** like Spotify's Smart Shuffle: while a playlist plays shuffled, songs similar to the ones in it are mixed in at random. They are marked in the queue and not added to the playlist.
