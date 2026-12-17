@@ -411,13 +411,12 @@ export default function App() {
 
   return (
     <div className={`shell ${layout.sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
-      <header className="topbar" data-tauri-drag-region onDoubleClick={(e) => {
-        const el = e.target as HTMLElement;
-        if (el.closest("button, input, .searchbox")) return;
-        import("@tauri-apps/api/window").then((m) => m.getCurrentWindow().toggleMaximize());
-      }}>
-        <div className="topleft" data-tauri-drag-region>
-          <div className="brand" data-tauri-drag-region>
+      {/* The whole bar drags the window, and double-clicking it maximizes or
+          restores (Tauri does both; buttons and the search box are left out).
+          No double-click handler of our own: it would toggle a second time. */}
+      <header className="topbar" data-tauri-drag-region="deep">
+        <div className="topleft">
+          <div className="brand">
             <span className="logo" aria-hidden>
               ♫
             </span>
@@ -433,7 +432,7 @@ export default function App() {
             </button>
           </div>
         </div>
-        <div className={`searchbox ${isLink ? "link" : ""}`}>
+        <div className={`searchbox ${isLink ? "link" : ""}`} data-tauri-drag-region="false">
           <span className="searchbox-icon" aria-hidden>
             ⌕
           </span>
