@@ -20,6 +20,8 @@ import { WindowControls } from "./components/WindowControls";
 import { ChevronLeftIcon, ChevronRightIcon } from "./components/Icons";
 import { MiniPlayer } from "./components/MiniPlayer";
 import { Added, AddedCard } from "./components/AddedCard";
+import { LinkCards } from "./components/LinkCard";
+import { applyLinkTargets, collectionLink, linkTargetsWaiting, startLink } from "./linkDownload";
 import type { Track } from "./api";
 
 const LIST_SECTIONS = new Set(["tracks", "albums", "playlists", "search"]);
@@ -83,6 +85,8 @@ export default function App() {
             .then((n) => n && setNotice(`Saved and liked ${n} song${n === 1 ? "" : "s"}`))
             .catch(() => {})
             .then(() => adoptLibraryCopies())
+            .catch(() => {})
+            .then(() => applyLinkTargets())
             .catch(() => {});
           if (r.full) setNotice(`Full sync: ${r.summary.tracks} tracks, ${r.playlists} playlists`);
           else if (r.upserted + r.deleted > 0) setNotice(`Synced: ${r.upserted} updated, ${r.deleted} removed`);
@@ -168,6 +172,13 @@ export default function App() {
       return;
     }
     const url = query.trim();
+    // A playlist or album: the server downloads all of it; a card shows how
+    // it goes (and any error, after which the link comes back to the box).
+    if (collectionLink(url)) {
+      setQuery("");
+      startLink(url).catch(() => setQuery((q) => q || url));
+      return;
+    }
     const started = Date.now() / 1000;
     setQuery("");
     setNotice("Downloading on the server…");
@@ -328,9 +339,11 @@ export default function App() {
     };
     window.addEventListener("downtify-sync-request", onReq);
     const t = setInterval(() => {
-      if (!hasWaiting() || !status?.online || syncRun.current) return;
+      const hearts = hasWaiting();
+      if (!(hearts || linkTargetsWaiting()) || !status?.online || syncRun.current) return;
       const now = Date.now();
-      const every = now - newestWaiting() < 180_000 ? 10_000 : 60_000;
+      // Songs from a pasted link: once a minute is plenty.
+      const every = hearts && now - newestWaiting() < 180_000 ? 10_000 : 60_000;
       if (now - lastWaitSync.current < every) return;
       lastWaitSync.current = now;
       sync(false, true);
@@ -524,6 +537,7 @@ export default function App() {
           <AddedCard added={added} onClose={() => setAdded(null)} />
         </div>
       )}
+      <LinkCards />
       <PlayerBar online={online} onReveal={() => player.reveal()} onMini={() => setMini(true)} />
       {shortcuts && <ShortcutsOverlay onClose={() => setShortcuts(false)} />}
     </div>

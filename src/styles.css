@@ -3608,6 +3608,174 @@ details.adv > summary h2 {
   }
 }
 
+/* Pasted playlist / album link: a card (or a small pill) per download, bottom right above the player bar. */
+.link-dock {
+  position: relative;
+  height: 0;
+  z-index: 41;
+}
+.link-stack {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.link-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(440px, calc(100vw - 32px));
+  padding: 10px;
+  background: var(--bg-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  animation: link-in 0.2s ease-out;
+}
+@keyframes link-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+.link-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.link-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-3, var(--border));
+  overflow: hidden;
+}
+.link-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+.link-target {
+  font-size: 12px;
+  color: var(--fg-2);
+}
+.link-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.link-actions button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.link-gap {
+  flex: 1;
+}
+.link-ask {
+  font-size: 12px;
+  flex: 1 1 100%;
+}
+.link-picker {
+  position: relative;
+}
+.link-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  min-width: 220px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+}
+.link-menu > button {
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 6px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.link-menu > button:hover,
+.link-menu > button.on {
+  background: var(--bg-3, var(--border));
+}
+.link-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+.link-newpl {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+}
+.link-newpl input {
+  flex: 1;
+  min-width: 0;
+}
+.link-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 300px;
+  padding: 4px 12px 4px 4px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+  font-size: 12px;
+}
+.link-pill img,
+.link-pill-art {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  background: var(--bg-3, var(--bg));
+}
+.link-pill-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.link-pill-count {
+  flex: none;
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+.link-pill-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .link-card {
+    animation: none;
+  }
+}
+
 /* Sidebar playlist order: sort button, drag-to-reorder marks, and the "Set to custom" hint. */
 .sidebar-title-btns {
   display: flex;

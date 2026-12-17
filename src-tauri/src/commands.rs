@@ -1391,6 +1391,9 @@ const DISCOVER_PREFIXES: &[&str] = &[
     "/api/albums/search",
     "/api/preview",
     "/api/url?",
+    "/api/url/resolve?",
+    // Read only: a device may look at its own jobs but not change the queue.
+    "/api/queue",
     "/api/download/url",
     "/api/download/batch",
     "/api/stream/prefetch",
@@ -1400,6 +1403,9 @@ const DISCOVER_PREFIXES: &[&str] = &[
 #[tauri::command]
 pub async fn discover_api(state: State<'_, AppState>, method: String, path: String, body: Option<Value>) -> Result<Value, String> {
     if !path.starts_with('/') || !DISCOVER_PREFIXES.iter().any(|p| path.starts_with(p)) {
+        return Err("Not allowed".into());
+    }
+    if path.starts_with("/api/queue") && method != "GET" {
         return Err("Not allowed".into());
     }
     let client = client_for(&state)?;
@@ -1505,6 +1511,38 @@ pub async fn artist_info(state: State<'_, AppState>, name: String, seed: bool) -
     }
     let art = get(format!("/api/artists/art?name={q}")).await.unwrap_or(Value::Null);
     Ok(serde_json::json!({ "profile": profile, "art": art }))
+}
+
+/// Take songs off the server's download queue. A paired device may not
+/// change the queue, so this uses the playlist-editing sign-in. Songs that
+/// are already downloading finish anyway. Returns how many were removed.
+#[tauri::command]
+pub async fn cancel_downloads(state: State<'_, AppState>, song_ids: Vec<String>) -> Result<usize, String> {
+    let session = settings::load_web_session().ok_or_else(|| "Sign in under Settings \u{2192} Server to cancel downloads".to_string())?;
+    let client = client_for(&state)?;
+    let mut removed = 0;
+    for id in song_ids {
+        let path = format!("/api/queue/item?song_id={}", urlencoding_component(&id));
+        let v = client
+            .web_json(&session, reqwest::Method::DELETE, &path, None)
+            .await
+            .map_err(|e| match e {
+                ApiError::Unpaired => {
+                    settings::clear_web_session();
+                    "Your sign-in expired. Sign in again under Settings \u{2192} Server to cancel downloads".to_string()
+                }
+                other => String::from(other),
+            })?;
+        let gone = match v.get("removed") {
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Number(n)) => n.as_u64().unwrap_or(0) > 0,
+            _ => true,
+        };
+        if gone {
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }
 
 fn urlencoding_component(s: &str) -> String {

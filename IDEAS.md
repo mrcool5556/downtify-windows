@@ -2,7 +2,7 @@
 
 Passing ideas, parked with enough detail to pick up later. Newest first.
 
-## Paste a Spotify playlist or album link (2026-12-17) — PLANNED
+## Paste a Spotify playlist or album link (2026-12-17) — BUILT (not released yet)
 
 **Want:** pasting a playlist or album link downloads it all on the server at once, like the server's web page does (today the app sends it as one song and the server refuses: "Only Spotify track URLs are supported here"). A small card then asks where the songs go: Add to Liked, Add to playlist, or New playlist (named after the source). A Cancel button cancels the whole download; there is no plain close button. The download itself runs in the server queue, so closing the app doesn't stop it.
 
