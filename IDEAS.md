@@ -2,6 +2,14 @@
 
 Passing ideas, parked with enough detail to pick up later. Newest first.
 
+## Pick a different version of a song, and trim dead sound (2026-12-17) — IDEA
+
+**Problem:** the server's automatic match sometimes picks a live version or an odd edit of a song. Some songs also have up to 20 seconds of silence or noise at the start and end.
+
+**Want:** (1) a way to swap a song for a better match: show a few other versions (studio, live, remix, length) and pick one, keeping its likes and playlists. (2) An editor, maybe admin only, to trim the start and end of a song.
+
+**Not yet checked:** whether the server can re-download a song from a chosen source and keep its place in playlists, and whether trimming should change the file on the server or only be skipped during playback (no file change; easy to undo).
+
 ## Paste a Spotify playlist or album link (2026-12-17) — BUILT (not released yet)
 
 **Want:** pasting a playlist or album link downloads it all on the server at once, like the server's web page does (today the app sends it as one song and the server refuses: "Only Spotify track URLs are supported here"). A small card then asks where the songs go: Add to Liked, Add to playlist, or New playlist (named after the source). A Cancel button cancels the whole download; there is no plain close button. The download itself runs in the server queue, so closing the app doesn't stop it.

@@ -1,5 +1,42 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+
+/** Mouse-down on the title bar: drag the window once the mouse moves, and
+ *  maximize or restore on a double-click. Clicks on buttons, links and
+ *  fields are left alone.
+ *
+ *  Not Tauri's data-tauri-drag-region: that starts a Windows drag on the
+ *  first press, and Windows holds the mouse until it is released, so the
+ *  second press of a double-click never counts as one and nothing happens.
+ *  Starting the drag only after a 4 px move keeps the double-click intact;
+ *  the drag itself is still the native one (snap to the top, drag a
+ *  maximized window to restore it). */
+export function onTitleBarMouseDown(e: ReactMouseEvent) {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement;
+  if (target.closest("button, input, textarea, select, a, label, [role=button], [tabindex], [contenteditable=true], [data-no-drag]")) return;
+  const win = getCurrentWindow();
+  if (e.detail === 2) {
+    e.preventDefault();
+    win.toggleMaximize().catch(() => {});
+    return;
+  }
+  if (e.detail !== 1) return;
+  e.preventDefault(); // no text selection while dragging
+  const x = e.screenX;
+  const y = e.screenY;
+  const stop = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", stop);
+  };
+  const move = (m: MouseEvent) => {
+    if (Math.abs(m.screenX - x) < 4 && Math.abs(m.screenY - y) < 4) return;
+    stop();
+    win.startDragging().catch(() => {});
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", stop);
+}
 
 /** Minimize | maximize (or restore-to-full in mini) | close, for a frameless window. */
 export function WindowControls({ onRestoreFull }: { onRestoreFull?: () => void }) {

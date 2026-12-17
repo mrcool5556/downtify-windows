@@ -16,7 +16,7 @@ import { adoptLibraryCopies, hasWaiting, newestWaiting, resolvePendingLikes, sav
 import { invalidateLibraryIndex } from "./discover";
 import { nav, useNav } from "./nav";
 import { ThemeToggle, setMiniActive, useLayout } from "./layout";
-import { WindowControls } from "./components/WindowControls";
+import { WindowControls, onTitleBarMouseDown } from "./components/WindowControls";
 import { ChevronLeftIcon, ChevronRightIcon } from "./components/Icons";
 import { MiniPlayer } from "./components/MiniPlayer";
 import { Added, AddedCard } from "./components/AddedCard";
@@ -425,9 +425,9 @@ export default function App() {
   return (
     <div className={`shell ${layout.sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       {/* The whole bar drags the window, and double-clicking it maximizes or
-          restores (Tauri does both; buttons and the search box are left out).
-          No double-click handler of our own: it would toggle a second time. */}
-      <header className="topbar" data-tauri-drag-region="deep">
+          restores; buttons and the search box are left out. See
+          onTitleBarMouseDown for why this isn't Tauri's drag region. */}
+      <header className="topbar" onMouseDown={onTitleBarMouseDown}>
         <div className="topleft">
           <div className="brand">
             <span className="logo" aria-hidden>
@@ -445,7 +445,7 @@ export default function App() {
             </button>
           </div>
         </div>
-        <div className={`searchbox ${isLink ? "link" : ""}`} data-tauri-drag-region="false">
+        <div className={`searchbox ${isLink ? "link" : ""}`} data-no-drag>
           <span className="searchbox-icon" aria-hidden>
             ⌕
           </span>
